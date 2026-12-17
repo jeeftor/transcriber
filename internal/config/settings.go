@@ -91,7 +91,7 @@ type fieldDef struct {
 var fieldDefs = []fieldDef{
 	{Path: "server.listen", Section: "Server", Label: "Listen address", Type: "string", Env: []string{"LISTEN_ADDR"}, Help: "HTTP bind address. Use 127.0.0.1:8087 for localhost-only or :8087 for all interfaces."},
 	{Path: "server.data_dir", Section: "Server", Label: "Data directory", Type: "string", Env: []string{"DATA_DIR"}, Help: "Persistent job, upload, and transcript artifact store."},
-	{Path: "server.workers", Section: "Server", Label: "Transcription workers", Type: "int", Env: []string{"TRANSCRIBE_WORKERS"}, Help: "Concurrent local job workers. Keep this low for GPU/NPU inference backends."},
+	{Path: "server.workers", Section: "Server", Label: "Transcription workers", Type: "int", Env: []string{"TRANSCRIBER_WORKERS"}, Help: "Concurrent local job workers. Keep this low for GPU/NPU inference backends."},
 	{Path: "server.upload_max_bytes", Section: "Server", Label: "Upload limit bytes", Type: "int64", Env: []string{"UPLOAD_MAX_BYTES"}, Help: "Total multipart upload request limit."},
 	{Path: "server.transcription_timeout", Section: "Server", Label: "Transcription timeout", Type: "duration", Env: []string{"TRANSCRIPTION_TIMEOUT"}, Help: "Per-audio-file timeout such as 8h or 90m."},
 	{Path: "transcription.endpoints", Section: "Transcription backends", Label: "Whisper endpoints", Type: "stringList", Env: []string{"WHISPER_ENDPOINTS", "WHISPER_ENDPOINT", "LEMONADE_URLS", "LEMONADE_URL"}, Help: "Comma-separated OpenAI-compatible transcription backend URLs. All current backends share the same model and credential."},
@@ -114,8 +114,8 @@ func Load(options LoadOptions) (*Runtime, error) {
 	if environ == nil {
 		environ = environMap(os.Environ())
 	}
-	configPath := firstNonEmpty(options.ConfigPath, environ["TRANSCRIBE_CONFIG"], "./config.yaml")
-	envFile := firstNonEmpty(options.EnvFilePath, environ["TRANSCRIBE_ENV_FILE"], ".env")
+	configPath := firstNonEmpty(options.ConfigPath, environ["TRANSCRIBER_CONFIG"], "./config.yaml")
+	envFile := firstNonEmpty(options.EnvFilePath, environ["TRANSCRIBER_ENV_FILE"], ".env")
 
 	dotenv, err := ReadEnvFile(envFile)
 	if err != nil {
@@ -254,7 +254,7 @@ func createExampleFile(path string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".transcribe-config-*")
+	tmp, err := os.CreateTemp(dir, ".transcriber-config-*")
 	if err != nil {
 		return err
 	}
@@ -822,7 +822,7 @@ func writeConfigAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".transcribe-config-*")
+	tmp, err := os.CreateTemp(dir, ".transcriber-config-*")
 	if err != nil {
 		return err
 	}

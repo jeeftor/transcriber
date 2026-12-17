@@ -7,7 +7,7 @@ trap 'rm -f "$package_list"' EXIT
 
 goroot=$(go env GOROOT)
 # Use the same dependency set as the server executable.
-go list -deps -f '{{if .Goroot}}go-toolchain{{"\t"}}-{{"\t"}}{{.Dir}}{{else if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{"\t"}}{{.Dir}}{{end}}{{end}}' ./cmd/transcribe-server > "$package_list"
+go list -deps -f '{{if .Goroot}}go-toolchain{{"\t"}}-{{"\t"}}{{.Dir}}{{else if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{"\t"}}{{.Dir}}{{end}}{{end}}' ./cmd/transcriber-server > "$package_list"
 
 tab=$(printf '\t')
 while IFS="$tab" read -r module root package_dir; do

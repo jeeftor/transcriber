@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/config"
-	"github.com/jeeftor/transcribe/internal/inventory"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/config"
+	"github.com/jeeftor/transcriber/internal/inventory"
 )
 
 type itemReport struct {
@@ -52,7 +52,7 @@ type scanWork struct {
 }
 
 func main() {
-	_ = config.LoadEnvFile(env("TRANSCRIBE_ENV_FILE", ".env"))
+	_ = config.LoadEnvFile(env("TRANSCRIBER_ENV_FILE", ".env"))
 	serverFlag := flag.String("server", firstEnv("ABS_SERVER", "AUDIOBOOKSHELF_URL"), "Audiobookshelf base URL")
 	apiKey := flag.String("api-key", "", "Audiobookshelf API token (default from ABS_API_KEY/AUDIOBOOKSHELF_API_KEY)")
 	libraryFilter := flag.String("library", "", "optional comma-separated library names or IDs to scan")

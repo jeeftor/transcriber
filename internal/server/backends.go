@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/jeeftor/transcribe/internal/lemonade"
+	"github.com/jeeftor/transcriber/internal/lemonade"
 )
 
 // Backend is one configured transcription server. Milestone 1/early Milestone

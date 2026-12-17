@@ -44,7 +44,7 @@ audiobookshelf:
   server: http://file-abs:13378
 `
 	dotenvText := `WHISPER_MODEL=dotenv-model
-TRANSCRIBE_WORKERS=4
+TRANSCRIBER_WORKERS=4
 ABS_SERVER=http://dotenv-abs:13378
 `
 	runtime, _ := loadTestRuntime(t, yamlText, dotenvText, map[string]string{

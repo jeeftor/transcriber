@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.1
+## 0.2.0
 
-- Initial public release.
+- Initial public release as Transcriber.
 - Multi-file audiobook transcription through OpenAI-compatible Whisper endpoints with persistent asynchronous jobs.
 - Merged whole-book TXT, JSON, SRT, and WebVTT artifacts plus file-relative per-file sidecars.
 - Browser transcript playback verification with seeking and active segment highlighting.

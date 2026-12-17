@@ -19,10 +19,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/buildinfo"
-	"github.com/jeeftor/transcribe/internal/config"
-	"github.com/jeeftor/transcribe/internal/web"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/buildinfo"
+	"github.com/jeeftor/transcriber/internal/config"
+	"github.com/jeeftor/transcriber/internal/web"
 )
 
 type Config struct {

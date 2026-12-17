@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/inventory"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/inventory"
 )
 
 func TestFilterLibrariesByNameOrID(t *testing.T) {

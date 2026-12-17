@@ -37,7 +37,7 @@ Credentials are server-side secrets and never exposed through browser API respon
 
 Two modes are supported:
 
-1. **Direct filesystem mode** — preferred when the same library storage is mounted into Transcribe. The server validates paths against configured library roots and reads audio in place, avoiding duplicate multi-GB copies.
+1. **Direct filesystem mode** — preferred when the same library storage is mounted into Transcriber. The server validates paths against configured library roots and reads audio in place, avoiding duplicate multi-GB copies.
 2. **API download mode** — portable fallback that streams audio through the Audiobookshelf file endpoint into the job input store.
 
 Mode selection is automatic per file: direct reads are used when the file resolves under a configured root (after path mapping), otherwise the worker lazily downloads through the API. Jobs record source inode, server path, relative path, size, and modification time as linkage metadata.

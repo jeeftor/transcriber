@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jeeftor/transcribe/internal/buildinfo"
+	"github.com/jeeftor/transcriber/internal/buildinfo"
 )
 
 func TestVersionAndLivenessEndpoints(t *testing.T) {

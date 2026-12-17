@@ -7,7 +7,7 @@ Parent: [000-master.md](000-master.md)
 
 Provide a predictable operator configuration model and browser settings interface without sacrificing environment-based deployment or public-repository hygiene.
 
-The design is informed by nzb-scout's configuration model but adapted to Transcribe's smaller scope and existing `WHISPER_*`/`ABS_*` environment variables.
+The design is informed by nzb-scout's configuration model but adapted to Transcriber's smaller scope and existing `WHISPER_*`/`ABS_*` environment variables.
 
 ## CFG-1: Precedence
 
@@ -25,7 +25,7 @@ A missing YAML file may be created from an embedded environment-neutral example 
 
 ## CFG-2: File location
 
-The YAML path shall be configurable through `TRANSCRIBE_CONFIG` or an explicit future `--config` flag.
+The YAML path shall be configurable through `TRANSCRIBER_CONFIG` or an explicit future `--config` flag.
 
 Recommended defaults:
 

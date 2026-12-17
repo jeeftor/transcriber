@@ -13,14 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/buildinfo"
-	"github.com/jeeftor/transcribe/internal/config"
-	"github.com/jeeftor/transcribe/internal/server"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/buildinfo"
+	"github.com/jeeftor/transcriber/internal/config"
+	"github.com/jeeftor/transcriber/internal/server"
 )
 
 func runHealthcheck() int {
-	url := os.Getenv("TRANSCRIBE_HEALTHCHECK_URL")
+	url := os.Getenv("TRANSCRIBER_HEALTHCHECK_URL")
 	if url == "" {
 		url = "http://127.0.0.1:8087/healthz"
 	}
@@ -54,11 +54,11 @@ func redactedEndpoints(endpoints []string) []string {
 
 func printVersion() {
 	if data, err := json.Marshal(buildinfo.Current()); err == nil {
-		fmt.Printf("transcribe-server %s\n", data)
+		fmt.Printf("transcriber-server %s\n", data)
 		return
 	}
 	info := buildinfo.Current()
-	fmt.Printf("transcribe-server %s commit %s built %s\n", info.Version, info.Commit, info.Date)
+	fmt.Printf("transcriber-server %s commit %s built %s\n", info.Version, info.Commit, info.Date)
 }
 
 func main() {
@@ -70,7 +70,7 @@ func main() {
 			printVersion()
 			return
 		default:
-			fmt.Fprintf(os.Stderr, "usage: transcribe-server [healthcheck|version]\n")
+			fmt.Fprintf(os.Stderr, "usage: transcriber-server [healthcheck|version]\n")
 			os.Exit(2)
 		}
 	}
@@ -127,8 +127,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("VERSION %s | Starting transcribe-server commit=%s built=%s", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
-		log.Printf("transcribe-server listening on %s", cfg.Server.Listen)
+		log.Printf("VERSION %s | Starting transcriber-server commit=%s built=%s", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
+		log.Printf("transcriber-server listening on %s", cfg.Server.Listen)
 		log.Printf("whisper transcription backends: %v (model %s)", redactedEndpoints(cfg.Transcription.Endpoints), cfg.Transcription.Model)
 		errCh <- httpServer.ListenAndServe()
 	}()

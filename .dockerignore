@@ -1,11 +1,11 @@
 .git/
-transcribe-server
+transcriber-server
 data/
 config.yaml
 dist/
 *.test
-transcribe-bench
-transcribe-inventory
+transcriber-bench
+transcriber-inventory
 .env
 .env.*
 !.env.example

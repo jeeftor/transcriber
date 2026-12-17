@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/transcribe"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
 
 type Manager struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcriber/internal/config"
 )
 
 func testSettingsServer(t *testing.T, environ map[string]string) (*httptest.Server, *config.Runtime) {

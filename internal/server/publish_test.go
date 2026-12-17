@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/config"
 )
 
 func TestPublishJobPreflightFailureWritesNothingAndRedactsPaths(t *testing.T) {

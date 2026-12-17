@@ -9,14 +9,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/benchmark"
-	"github.com/jeeftor/transcribe/internal/config"
-	"github.com/jeeftor/transcribe/internal/lemonade"
-	"github.com/jeeftor/transcribe/internal/textalign"
+	"github.com/jeeftor/transcriber/internal/benchmark"
+	"github.com/jeeftor/transcriber/internal/config"
+	"github.com/jeeftor/transcriber/internal/lemonade"
+	"github.com/jeeftor/transcriber/internal/textalign"
 )
 
 func main() {
-	_ = config.LoadEnvFile(env("TRANSCRIBE_ENV_FILE", ".env"))
+	_ = config.LoadEnvFile(env("TRANSCRIBER_ENV_FILE", ".env"))
 	backendDefault := firstEnv("WHISPER_ENDPOINT", "LEMONADE_URL")
 	if backendDefault == "" {
 		backendDefault = "http://localhost:13305"

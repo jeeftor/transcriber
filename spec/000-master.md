@@ -1,4 +1,4 @@
-# Transcribe Server — Master Specification
+# Transcriber — Master Specification
 
 Status: living specification  
 Last updated: 2026-12-17
@@ -7,7 +7,7 @@ This project uses spec-driven development. Significant behavior changes should b
 
 ## Product goal
 
-Transcribe Server turns audiobook audio into durable, timestamped transcript artifacts and, in later milestones, high-quality audiobook chapter data suitable for Audiobookshelf.
+Transcriber turns audiobook audio into durable, timestamped transcript artifacts and, in later milestones, high-quality audiobook chapter data suitable for Audiobookshelf.
 
 The implemented foundation accepts one or more audio files through a browser UI, queues the work persistently, sends audio to a Whisper-compatible backend, merges multi-file timing offsets, and produces TXT, JSON, SRT, and VTT transcripts. The next product direction is to generate per-file AudioBooth-compatible transcript sidecars, integrate with Audiobookshelf, benchmark capacity, and eventually process missing library transcripts conservatively overnight.
 
@@ -70,10 +70,10 @@ As of 2026-12-17 the repository contains working Milestone 1, 2, and 4 implement
 - User-triggered exact-basename `.vtt`/`.srt` sidecar publishing with atomic writes, overwrite control, path validation under configured library roots, and post-publish item scan; live-validated on a small multi-file Audiobookshelf item
 - Browser playback verification: range-enabled per-file audio streaming, clickable transcript seeking, and active segment highlighting
 - Static non-root multi-architecture-capable Docker image with version metadata, liveness command, license bundle, and release publishing specification
-- Read-only `transcribe-inventory` CLI for Audiobookshelf sidecar coverage reports
-- Initial `transcribe-bench` CLI for backend throughput/quality measurements
+- Read-only `transcriber-inventory` CLI for Audiobookshelf sidecar coverage reports
+- Initial `transcriber-bench` CLI for backend throughput/quality measurements
 
-Known current limitations: the GHCR package is not yet public or otherwise pullable by the private deployment, settings changes require restart rather than hot reload, direct single-file config bind mounts are not editable in-place, server-side inventory/nightly automation, chapter upload, EPUB-assisted server correction, operational job metrics, and capability-aware scheduling remain specified future work. Direct publishing requires the Audiobookshelf library storage to be mounted into Transcribe and configured through `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP`; there is no API-upload publishing path. All configured backends use the same default model and API key, and scheduling is simple round-robin rather than capability/health/capacity aware. The full multi-backend model in [010-backends.md](010-backends.md) is required architecture and remains follow-on roadmap work.
+Known current limitations: the GHCR package is not yet public or otherwise pullable by the private deployment, settings changes require restart rather than hot reload, direct single-file config bind mounts are not editable in-place, server-side inventory/nightly automation, chapter upload, EPUB-assisted server correction, operational job metrics, and capability-aware scheduling remain specified future work. Direct publishing requires the Audiobookshelf library storage to be mounted into Transcriber and configured through `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP`; there is no API-upload publishing path. All configured backends use the same default model and API key, and scheduling is simple round-robin rather than capability/health/capacity aware. The full multi-backend model in [010-backends.md](010-backends.md) is required architecture and remains follow-on roadmap work.
 
 ## Requirement status notation
 

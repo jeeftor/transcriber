@@ -6,10 +6,10 @@ Greenfield Go + dependency-free JavaScript transcript server. It accepts one or 
 
 - `make run` — run locally on `:8087` with `./data` as the job store.
 - `make test` — unit tests.
-- `make build` — static local binary at `./transcribe-server`.
-- `make bench-build` — build `./transcribe-bench` for explicit backend benchmark runs.
-- `make inventory-build` — build `./transcribe-inventory` for read-only Audiobookshelf transcript coverage scans.
-- `make docker-build` — build image `transcribe-server:local`.
+- `make build` — static local binary at `./transcriber-server`.
+- `make bench-build` — build `./transcriber-bench` for explicit backend benchmark runs.
+- `make inventory-build` — build `./transcriber-inventory` for read-only Audiobookshelf transcript coverage scans.
+- `make docker-build` — build image `transcriber-server:local`.
 - `make hygiene` — scan tracked/untracked non-ignored files and all reachable git history for private deployment details.
 - `make container-smoke` — build and smoke-test the read-only scratch container with disposable volumes.
 - `go vet ./...` — expected clean.
@@ -20,7 +20,7 @@ This repository uses spec-driven development. `spec/000-master.md` is the master
 
 ## Runtime configuration
 
-Configuration precedence is built-in defaults < `config.yaml` < `.env` < real process environment variables. The server creates an owner-only `config.yaml` from an embedded neutral example when missing. `TRANSCRIBE_CONFIG` selects the YAML path; Docker uses `/config/config.yaml`. `TRANSCRIBE_ENV_FILE` selects the dotenv path (`none` disables it). Do not commit local `config.yaml` or `.env` files.
+Configuration precedence is built-in defaults < `config.yaml` < `.env` < real process environment variables. The server creates an owner-only `config.yaml` from an embedded neutral example when missing. `TRANSCRIBER_CONFIG` selects the YAML path; Docker uses `/config/config.yaml`. `TRANSCRIBER_ENV_FILE` selects the dotenv path (`none` disables it). Do not commit local `config.yaml` or `.env` files.
 
 The browser Settings panel and `/api/settings` expose effective values, sources, lock reasons, and pending restart state. Secrets are never returned. Environment/dotenv overrides lock corresponding YAML edits. Saved YAML changes require server restart; there is no hot reload yet.
 
@@ -37,7 +37,7 @@ Primary variables:
 - `ABS_PATH_MAP` optional comma-separated `server-prefix=local-prefix` mappings translating Audiobookshelf server-local paths to locally mounted paths
 - `LISTEN_ADDR` default `:8087`
 - `DATA_DIR` default `./data`
-- `TRANSCRIBE_WORKERS` default `1`; keep low to avoid overloading Whisper
+- `TRANSCRIBER_WORKERS` default `1`; keep low to avoid overloading Whisper
 - `TRANSCRIPTION_TIMEOUT` default `8h`, applied per audio file
 - `UPLOAD_MAX_BYTES` default `8589934592` (8 GiB total request)
 - `VTT_WORD_TIMESTAMPS` default `true`; emits inline word timestamp tags in WebVTT when backend word timings are available

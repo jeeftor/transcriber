@@ -1,11 +1,11 @@
 # Public CI and Release Specification
 
-Status: implemented initial release engineering; public repository and `v0.1.1` multi-architecture image publication verified; GHCR package visibility and private deployment validation pending  
+Status: implemented release engineering
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
 
-Define how Transcribe becomes a public GitHub project and published container image without leaking private deployment details. The model adapts the proven nzb-scout release principles but intentionally starts simpler: tests are rerun on the exact tagged tree instead of implementing the mature staged-image/tested-tree promotion optimization.
+Define how Transcriber becomes a public GitHub project and published container image without leaking private deployment details. The model adapts the proven nzb-scout release principles but intentionally starts simpler: tests are rerun on the exact tagged tree instead of implementing the mature staged-image/tested-tree promotion optimization.
 
 ## REL-1: Public/private boundary
 
@@ -26,17 +26,17 @@ The hygiene gate in `scripts/hygiene-scan.py` shall scan both the working tree a
 The canonical image name shall be:
 
 ```text
-ghcr.io/jeeftor/transcribe
+ghcr.io/jeeftor/transcriber
 ```
 
-Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The initial published release is `v0.1.1`; the earlier private pipeline-validation tag was removed before public launch and never carried a published image.
+Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The first public Transcriber release is `v0.2.0`. The pre-rename `v0.1.1` image was published only briefly under the former private package name and was never publicly pullable.
 
 Release images shall:
 
 - build for `linux/amd64` and `linux/arm64`
 - be static non-root scratch images
 - inject version, commit, and UTC build date with ldflags
-- expose the same metadata through `transcribe-server version` and `GET /api/version`
+- expose the same metadata through `transcriber-server version` and `GET /api/version`
 - carry OCI source/version/revision/license labels
 - include project and dependency license notices under `/licenses`
 - include SBOM and provenance attestations

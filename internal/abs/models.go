@@ -1,5 +1,5 @@
 // Package abs implements the small Audiobookshelf API surface needed by
-// Transcribe. It intentionally treats Audiobookshelf metadata as untrusted
+// Transcriber. It intentionally treats Audiobookshelf metadata as untrusted
 // input and keeps local filesystem policy outside this package.
 package abs
 
@@ -12,7 +12,7 @@ type Library struct {
 }
 
 // Folder is an Audiobookshelf library folder. FullPath is server-local and
-// must never be exposed through Transcribe's public API responses.
+// must never be exposed through Transcriber's public API responses.
 type Folder struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`

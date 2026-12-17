@@ -1,4 +1,4 @@
-module github.com/jeeftor/transcribe
+module github.com/jeeftor/transcriber
 
 go 1.25
 

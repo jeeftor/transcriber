@@ -195,13 +195,13 @@ async function refreshJobs() {
 function workflowFromLocation() {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
   if (hash === 'audiobookshelf' || hash === 'transcribe') return hash;
-  return localStorage.getItem('transcribe.workflow') || 'transcribe';
+  return localStorage.getItem('transcriber.workflow') || 'transcribe';
 }
 
 function setWorkflow(workflow, updateHash = true) {
   if (workflow !== 'audiobookshelf') workflow = 'transcribe';
   state.workflow = workflow;
-  localStorage.setItem('transcribe.workflow', workflow);
+  localStorage.setItem('transcriber.workflow', workflow);
   for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf]) {
     const selected = button.dataset.workflow === workflow;
     button.classList.toggle('selected', selected);
@@ -221,7 +221,7 @@ function setSettingsOpen(open) {
   el.settingsCard.classList.toggle('hidden', !open);
   el.settingsToggle.setAttribute('aria-expanded', String(open));
   el.settingsToggle.classList.toggle('selected', open);
-  localStorage.setItem('transcribe.settingsOpen', String(open));
+  localStorage.setItem('transcriber.settingsOpen', String(open));
   if (open && !state.settings.view) loadSettings();
 }
 
@@ -513,7 +513,7 @@ async function loadABS() {
     state.abs.configured = false;
     setABSControlsDisabled(true);
     el.absOpenSettings.classList.remove('hidden');
-    el.absStatus.textContent = 'Audiobookshelf is not configured. Set the server and API key in Settings, then restart Transcribe.';
+    el.absStatus.textContent = 'Audiobookshelf is not configured. Set the server and API key in Settings, then restart Transcriber.';
     el.absResults.className = 'abs-results empty';
     el.absResults.textContent = 'Connect Audiobookshelf to browse library books';
     return;
@@ -996,7 +996,7 @@ function wireEvents() {
 async function boot() {
   wireEvents();
   setWorkflow(workflowFromLocation(), false);
-  setSettingsOpen(localStorage.getItem('transcribe.settingsOpen') === 'true');
+  setSettingsOpen(localStorage.getItem('transcriber.settingsOpen') === 'true');
   renderSelectedFiles();
   try {
     await loadConfig();

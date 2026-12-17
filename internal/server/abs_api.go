@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/abs"
-	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/config"
 )
 
 type absLibraryPublic struct {
@@ -361,7 +361,7 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, publicJob(stored))
 }
 
-// directAudioPath maps an Audiobookshelf server path into Transcribe's local
+// directAudioPath maps an Audiobookshelf server path into Transcriber's local
 // filesystem only when the result is a regular file inside a configured root.
 // Any failure falls back to API download rather than leaking or trusting an
 // unvalidated path.

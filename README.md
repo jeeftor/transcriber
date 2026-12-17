@@ -1,6 +1,6 @@
-# Transcribe
+# Transcriber
 
-Transcribe is a self-hosted audiobook transcription server. It accepts audiobook audio files, sends them to an OpenAI-compatible Whisper transcription backend, and produces durable timestamped transcript artifacts:
+Transcriber is a self-hosted audiobook transcription server. It accepts audiobook audio files, sends them to an OpenAI-compatible Whisper transcription backend, and produces durable timestamped transcript artifacts:
 
 - merged whole-book TXT, JSON, SRT, and WebVTT
 - file-relative per-file JSON, TXT, SRT, and WebVTT sidecars
@@ -14,7 +14,7 @@ The browser UI has two workflows:
 
 ## Security warning
 
-Transcribe currently has **no built-in authentication**. Run it on loopback, a trusted LAN/VPN, or behind an authenticated reverse proxy. Anyone who can reach the service can upload audio, consume transcription capacity, change writable settings, and access completed job audio/transcripts.
+Transcriber currently has **no built-in authentication**. Run it on loopback, a trusted LAN/VPN, or behind an authenticated reverse proxy. Anyone who can reach the service can upload audio, consume transcription capacity, change writable settings, and access completed job audio/transcripts.
 
 Cloud or reverse-proxy upload limits may be lower than the server's upload limit. Large audiobooks are best uploaded over a trusted network until resumable/chunked uploads exist.
 
@@ -23,12 +23,12 @@ Cloud or reverse-proxy upload limits may be lower than the server's upload limit
 The example pins the initial release. Use a currently published tag from the releases page when upgrading.
 
 ```sh
-docker run -d --name transcribe --read-only --restart unless-stopped \
+docker run -d --name transcriber --read-only --restart unless-stopped \
   -p 127.0.0.1:8087:8087 \
-  -v transcribe-config:/config \
-  -v transcribe-data:/data \
+  -v transcriber-config:/config \
+  -v transcriber-data:/data \
   -e WHISPER_ENDPOINT=http://whisper-backend.example.lan:13305 \
-  ghcr.io/jeeftor/transcribe:0.1.1
+  ghcr.io/jeeftor/transcriber:0.2.0
 ```
 
 Then open <http://127.0.0.1:8087/>.
@@ -39,7 +39,7 @@ A [Compose example](compose.yaml) is included. Real deployments should keep secr
 
 ## Transcription backend
 
-Transcribe expects an OpenAI-compatible `/v1/audio/transcriptions` endpoint. It was developed against Lemonade running `Whisper-Large-v3-Turbo`, which returns the timestamped `verbose_json` data needed for SRT/VTT output.
+Transcriber expects an OpenAI-compatible `/v1/audio/transcriptions` endpoint. It was developed against Lemonade running `Whisper-Large-v3-Turbo`, which returns the timestamped `verbose_json` data needed for SRT/VTT output.
 
 Important variables:
 
@@ -61,7 +61,7 @@ Configuration precedence is:
 built-in defaults < config.yaml < .env < real environment variables
 ```
 
-Real environment variables always win. `.env` is stronger than YAML for compatibility with early environment-first deployments. In Docker, `TRANSCRIBE_CONFIG` defaults to `/config/config.yaml`; the file is created owner-only on first start when missing.
+Real environment variables always win. `.env` is stronger than YAML for compatibility with early environment-first deployments. In Docker, `TRANSCRIBER_CONFIG` defaults to `/config/config.yaml`; the file is created owner-only on first start when missing.
 
 Open **Settings** in the UI to inspect effective values, sources, lock reasons, and saved changes awaiting restart. Secret values are write-only and never returned by the API. Environment-managed settings are intentionally locked in the UI.
 
@@ -71,11 +71,11 @@ Useful variables include:
 |---|---|---|
 | `LISTEN_ADDR` | `:8087` | HTTP bind address |
 | `DATA_DIR` | `./data` | persistent job/artifact store |
-| `TRANSCRIBE_WORKERS` | `1` | concurrent local job workers |
+| `TRANSCRIBER_WORKERS` | `1` | concurrent local job workers |
 | `TRANSCRIPTION_TIMEOUT` | `8h` | per-file transcription timeout |
 | `UPLOAD_MAX_BYTES` | `8589934592` | multipart upload cap |
 | `VTT_WORD_TIMESTAMPS` | `true` | word-level inline VTT timestamps |
-| `TRANSCRIBE_ENV_FILE` | `.env` | dotenv path; `none` disables loading |
+| `TRANSCRIBER_ENV_FILE` | `.env` | dotenv path; `none` disables loading |
 
 For every supported secret variable, a `_FILE` variant can point to a file containing the secret. The `_FILE` form wins over the direct variable when both are present.
 
@@ -88,21 +88,21 @@ ABS_SERVER=http://audiobookshelf.example.lan:13378
 ABS_API_KEY=<audiobookshelf-api-token>
 ```
 
-Direct library access is optional for transcription because Transcribe can download audio through the Audiobookshelf API. Publishing sidecars back to the library requires the storage to be mounted into the Transcribe container and explicitly allowlisted:
+Direct library access is optional for transcription because Transcriber can download audio through the Audiobookshelf API. Publishing sidecars back to the library requires the storage to be mounted into the Transcriber container and explicitly allowlisted:
 
 ```sh
 ABS_LIBRARY_ROOTS=/media/audiobooks
 ABS_PATH_MAP=/data/audiobooks=/media/audiobooks
 ```
 
-`ABS_PATH_MAP` translates paths as reported by Audiobookshelf into paths visible inside the Transcribe container. Mount only the audiobook trees Transcribe is allowed to read and write. Sidecar writes are atomic, exact-basename `.vtt`/`.srt` files, and require an explicit publish action.
+`ABS_PATH_MAP` translates paths as reported by Audiobookshelf into paths visible inside the Transcriber container. Mount only the audiobook trees Transcriber is allowed to read and write. Sidecar writes are atomic, exact-basename `.vtt`/`.srt` files, and require an explicit publish action.
 
 ## Build metadata and health
 
 Release binaries contain injected version, commit, and build-date metadata:
 
 ```sh
-/transcribe-server version
+/transcriber-server version
 GET /api/version
 ```
 
@@ -114,7 +114,7 @@ Requires Go 1.25 or newer.
 
 ```sh
 make build
-./transcribe-server
+./transcriber-server
 ```
 
 Other useful targets:
@@ -132,9 +132,9 @@ The browser UI is embedded in the Go binary. Rebuild and restart the server afte
 
 ## Repository layout
 
-- `cmd/transcribe-server` — main server
-- `cmd/transcribe-inventory` — read-only Audiobookshelf transcript coverage report
-- `cmd/transcribe-bench` — explicit backend benchmark runner
+- `cmd/transcriber-server` — main server
+- `cmd/transcriber-inventory` — read-only Audiobookshelf transcript coverage report
+- `cmd/transcriber-bench` — explicit backend benchmark runner
 - `internal/server` — HTTP API, persistent jobs, ABS import/publish pipeline
 - `internal/config` — YAML/dotenv/environment configuration and settings editor
 - `internal/transcribe` — transcript normalization, merging, and renderers

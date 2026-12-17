@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcriber/internal/abs"
 )
 
 func TestPrepareAudioFilePartialDownloadCleanupAndRetry(t *testing.T) {

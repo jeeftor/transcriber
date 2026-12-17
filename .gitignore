@@ -1,6 +1,6 @@
-/transcribe-server
-/transcribe-bench
-/transcribe-inventory
+/transcriber-server
+/transcriber-bench
+/transcriber-inventory
 /data/
 /config.yaml
 /dist/

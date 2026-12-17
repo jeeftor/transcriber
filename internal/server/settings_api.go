@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcriber/internal/config"
 )
 
 func (s *Server) handleSettingsView(w http.ResponseWriter, _ *http.Request) {

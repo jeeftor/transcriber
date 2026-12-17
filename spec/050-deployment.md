@@ -12,14 +12,14 @@ Parent: [000-master.md](000-master.md)
 
 ## Configuration
 
-At startup the server loads YAML configuration, `.env`, and real environment variables (implemented). Precedence is built-in defaults < YAML < `.env` < real process environment. `.env` is intentionally stronger than YAML so existing environment-first deployments are not silently overridden by a generated YAML file. `TRANSCRIBE_CONFIG` selects the YAML path (default `./config.yaml`; Docker sets `/config/config.yaml`); missing files are created owner-only from an embedded environment-neutral example. `TRANSCRIBE_ENV_FILE` overrides the dotenv path; setting it to `none` disables dotenv loading. Real process environment variables always take precedence over both files.
+At startup the server loads YAML configuration, `.env`, and real environment variables (implemented). Precedence is built-in defaults < YAML < `.env` < real process environment. `.env` is intentionally stronger than YAML so existing environment-first deployments are not silently overridden by a generated YAML file. `TRANSCRIBER_CONFIG` selects the YAML path (default `./config.yaml`; Docker sets `/config/config.yaml`); missing files are created owner-only from an embedded environment-neutral example. `TRANSCRIBER_ENV_FILE` overrides the dotenv path; setting it to `none` disables dotenv loading. Real process environment variables always take precedence over both files.
 
 Current environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TRANSCRIBE_CONFIG` | `./config.yaml` | YAML configuration file path; Docker uses `/config/config.yaml` |
-| `TRANSCRIBE_ENV_FILE` | `.env` | dotenv file path; `none` disables loading |
+| `TRANSCRIBER_CONFIG` | `./config.yaml` | YAML configuration file path; Docker uses `/config/config.yaml` |
+| `TRANSCRIBER_ENV_FILE` | `.env` | dotenv file path; `none` disables loading |
 | `LISTEN_ADDR` | `:8087` | HTTP bind address |
 | `DATA_DIR` | `./data` | job/upload/artifact store |
 | `WHISPER_ENDPOINT` | `http://localhost:13305` | single OpenAI-compatible backend URL |
@@ -31,7 +31,7 @@ Current environment variables:
 | `ABS_API_KEY` | empty | Audiobookshelf API token (alias `AUDIOBOOKSHELF_API_KEY`) |
 | `ABS_LIBRARY_ROOTS` | empty | comma-separated local library roots permitted for direct reads and sidecar publishing |
 | `ABS_PATH_MAP` | empty | comma-separated `server-prefix=local-prefix` mappings translating ABS server-local paths to locally mounted paths; both sides must be absolute |
-| `TRANSCRIBE_WORKERS` | `1` | local job worker count |
+| `TRANSCRIBER_WORKERS` | `1` | local job worker count |
 | `TRANSCRIPTION_TIMEOUT` | `8h` | per-file transcription timeout |
 | `UPLOAD_MAX_BYTES` | `8589934592` | total multipart request cap |
 | `VTT_WORD_TIMESTAMPS` | `true` | emit inline word timestamp tags in WebVTT when backend word timings exist |
@@ -66,7 +66,7 @@ Reverse proxies and edge networks may impose request-body limits lower than `UPL
 
 ## Version and health endpoints — implemented
 
-`GET /healthz` is dependency-free process liveness suitable for container healthchecks. `GET /api/health` checks configured transcription backends and may fail when upstream inference is unavailable. `GET /api/version` returns public version, commit, and build-date metadata. The binary also supports `transcribe-server version` and `transcribe-server healthcheck`.
+`GET /healthz` is dependency-free process liveness suitable for container healthchecks. `GET /api/health` checks configured transcription backends and may fail when upstream inference is unavailable. `GET /api/version` returns public version, commit, and build-date metadata. The binary also supports `transcriber-server version` and `transcriber-server healthcheck`.
 
 ## Operational considerations — specified
 

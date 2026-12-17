@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jeeftor/transcribe/internal/transcribe"
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
 
 // Candidate is one possible chapter boundary.

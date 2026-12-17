@@ -56,7 +56,7 @@ These metrics power throughput estimates, scheduling, and user-visible operation
 
 ## TB-6: Benchmark runner
 
-Implemented initial version: `cmd/transcribe-bench` accepts explicit backend URLs, models, fixture audio, repetition count, optional reference text, and output paths. It emits machine-readable JSON and optionally Markdown. Runtime credentials are read from environment configuration but are not printed as CLI defaults.
+Implemented initial version: `cmd/transcriber-bench` accepts explicit backend URLs, models, fixture audio, repetition count, optional reference text, and output paths. It emits machine-readable JSON and optionally Markdown. Runtime credentials are read from environment configuration but are not printed as CLI defaults.
 
 The public repository may continue to expand environment-neutral benchmark tooling.
 

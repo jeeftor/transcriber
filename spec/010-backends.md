@@ -5,7 +5,7 @@ Parent: [000-master.md](000-master.md)
 
 ## Purpose
 
-Transcribe Server must support multiple transcription backend servers. A backend may differ in host, API implementation, model, device, performance, timestamp support, concurrency capacity, or cost. The scheduler must understand these differences instead of treating every OpenAI-compatible endpoint as equivalent.
+Transcriber must support multiple transcription backend servers. A backend may differ in host, API implementation, model, device, performance, timestamp support, concurrency capacity, or cost. The scheduler must understand these differences instead of treating every OpenAI-compatible endpoint as equivalent.
 
 ## Definitions
 
@@ -104,7 +104,7 @@ Realtime websocket endpoints may be supported for live transcription or previews
 
 ### BE-9: Backend performance measurement — partial
 
-The system should record backend, model, audio duration, wall time, and failure/success metadata per job part. This data should drive future scheduling and user-visible estimates. The standalone `transcribe-bench` CLI now measures explicit fixtures and emits JSON/Markdown; per-job operational metrics are not yet persisted.
+The system should record backend, model, audio duration, wall time, and failure/success metadata per job part. This data should drive future scheduling and user-visible estimates. The standalone `transcriber-bench` CLI now measures explicit fixtures and emits JSON/Markdown; per-job operational metrics are not yet persisted.
 
 Initial synthetic measurements on 2026-12-17, using 120 seconds of tone audio:
 

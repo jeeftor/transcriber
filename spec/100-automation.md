@@ -1,6 +1,6 @@
 # Inventory and Nightly Automation Specification
 
-Status: partial — manual inventory scanning is implemented by the `transcribe-inventory` CLI. Audiobookshelf item browse/search/import and user-triggered sidecar publishing are implemented (Milestone 4). Server-side inventory state, nightly scheduling, and automatic publishing remain future work.  
+Status: partial — manual inventory scanning is implemented by the `transcriber-inventory` CLI. Audiobookshelf item browse/search/import and user-triggered sidecar publishing are implemented (Milestone 4). Server-side inventory state, nightly scheduling, and automatic publishing remain future work.
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
@@ -9,7 +9,7 @@ Gradually generate missing transcript sidecars for an Audiobookshelf library wit
 
 ## AU-1: Inventory scan
 
-Implemented partial: `cmd/transcribe-inventory` scans configured Audiobookshelf book libraries through the API, expands items concurrently, matches same-basename `.vtt`/`.srt` entries in `libraryFiles`, and emits table or JSON coverage summaries. It is read-only and currently classifies present/missing coverage plus ebook presence; it does not yet track stale fingerprints, active jobs, or automatic backoff state.
+Implemented partial: `cmd/transcriber-inventory` scans configured Audiobookshelf book libraries through the API, expands items concurrently, matches same-basename `.vtt`/`.srt` entries in `libraryFiles`, and emits table or JSON coverage summaries. It is read-only and currently classifies present/missing coverage plus ebook presence; it does not yet track stale fingerprints, active jobs, or automatic backoff state.
 
 The server shall eventually be able to scan configured Audiobookshelf libraries and classify audiobook items/files as:
 
@@ -20,7 +20,7 @@ The server shall eventually be able to scan configured Audiobookshelf libraries 
 - currently queued/running
 - previously failed with backoff state
 
-Detection shall use Audiobookshelf `libraryFiles` plus Transcribe's own publication metadata where available. A file without a same-basename `.vtt` or `.srt` is a candidate, subject to configured output policy.
+Detection shall use Audiobookshelf `libraryFiles` plus Transcriber's own publication metadata where available. A file without a same-basename `.vtt` or `.srt` is a candidate, subject to configured output policy.
 
 ## AU-2: Conservative scheduling
 

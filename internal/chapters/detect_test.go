@@ -3,7 +3,7 @@ package chapters
 import (
 	"testing"
 
-	"github.com/jeeftor/transcribe/internal/transcribe"
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
 
 func TestDetectNumberedChapters(t *testing.T) {

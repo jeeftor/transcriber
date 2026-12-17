@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 20
     env:
       GOTOOLCHAIN: local
-      IMAGE: transcribe-server:ci
+      IMAGE: transcriber-server:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -78,14 +78,14 @@ jobs:
             VERSION=ci
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.metadata.outputs.date }}
-          cache-from: type=gha,scope=transcribe-ci
-          cache-to: type=gha,mode=max,scope=transcribe-ci
+          cache-from: type=gha,scope=transcriber-ci
+          cache-to: type=gha,mode=max,scope=transcriber-ci
       - name: Scan the amd64 binary and check runtime notices
         run: |
           GOBIN="$RUNNER_TEMP/transcribe-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           image_id=$(docker create "$IMAGE")
           trap 'docker rm "$image_id" >/dev/null' EXIT
-          docker cp "$image_id:/transcribe-server" "$RUNNER_TEMP/transcribe-amd64"
+          docker cp "$image_id:/transcriber-server" "$RUNNER_TEMP/transcribe-amd64"
           docker cp "$image_id:/licenses" "$RUNNER_TEMP/transcribe-licenses"
           test -s "$RUNNER_TEMP/transcribe-licenses/go-toolchain/LICENSE"
           test -s "$RUNNER_TEMP/transcribe-licenses/go/go.yaml.in/yaml/v3/LICENSE"
@@ -128,13 +128,13 @@ jobs:
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.metadata.outputs.date }}
           cache-from: |
-            type=gha,scope=transcribe-ci
-            type=gha,scope=transcribe-ci-arm64
-          cache-to: type=gha,mode=max,scope=transcribe-ci-arm64
+            type=gha,scope=transcriber-ci
+            type=gha,scope=transcriber-ci-arm64
+          cache-to: type=gha,mode=max,scope=transcriber-ci-arm64
       - name: Scan the arm64 binary and check runtime notices
         run: |
           GOBIN="$RUNNER_TEMP/transcribe-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           test -s "$RUNNER_TEMP/transcribe-arm64/licenses/go-toolchain/LICENSE"
           test -s "$RUNNER_TEMP/transcribe-arm64/licenses/go/go.yaml.in/yaml/v3/LICENSE"
-          file "$RUNNER_TEMP/transcribe-arm64/transcribe-server" | grep -E 'ARM aarch64|ARM64'
-          "$RUNNER_TEMP/transcribe-tools/govulncheck" -mode=binary "$RUNNER_TEMP/transcribe-arm64/transcribe-server"
+          file "$RUNNER_TEMP/transcribe-arm64/transcriber-server" | grep -E 'ARM aarch64|ARM64'
+          "$RUNNER_TEMP/transcribe-tools/govulncheck" -mode=binary "$RUNNER_TEMP/transcribe-arm64/transcriber-server"

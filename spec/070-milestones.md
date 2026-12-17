@@ -9,13 +9,13 @@ Status: implemented
 
 Scope:
 
-- rename the greenfield project/product to Transcribe before initial public history
+- rename the greenfield project/product to Transcriber before public launch
 - establish output-format, Audiobookshelf, automation, testing/benchmarking, and EPUB-alignment specs
 - preserve public-repository hygiene
 
 Acceptance criteria:
 
-- module, binary, Docker image, UI, and docs use coherent Transcribe naming
+- module, binary, Docker image, UI, and docs use coherent Transcriber naming
 - no private network details or credentials exist in the repository
 - initial commit is created only after explicit maintainer confirmation
 
@@ -97,7 +97,7 @@ Acceptance criteria:
 
 ## Milestone 5 — inventory and nightly automation
 
-Status: partial — manual read-only inventory scanning is implemented by `transcribe-inventory`; server-side inventory state, scheduling, and automatic publishing are not
+Status: partial — manual read-only inventory scanning is implemented by `transcriber-inventory`; server-side inventory state, scheduling, and automatic publishing are not
 
 Scope:
 
@@ -153,7 +153,7 @@ Chunking shall not start until the overlap/merge semantics in [020-transcription
 
 ## Milestone 9 — public release engineering
 
-Status: partial — release specification, version metadata, scratch image, license bundling, hygiene scanning, CI, and tag-driven GHCR publishing are implemented; the public repository and `v0.1.1` multi-architecture image publication are verified, while public package visibility and pinned private-deployment adoption remain pending
+Status: partial — release specification, version metadata, scratch image, license bundling, hygiene scanning, CI, tag-driven GHCR publishing, and Transcriber renaming are implemented; first public Transcriber repository/image publication, public package visibility, and pinned private-deployment adoption remain pending
 
 Scope:
 
