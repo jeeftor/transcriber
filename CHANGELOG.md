@@ -2,11 +2,7 @@
 
 ## 0.1.1
 
-- Fixed private-repository release tag verification in the container publishing workflow.
-
-## 0.1.0
-
-- Initial public release engineering baseline.
+- Initial public release.
 - Multi-file audiobook transcription through OpenAI-compatible Whisper endpoints with persistent asynchronous jobs.
 - Merged whole-book TXT, JSON, SRT, and WebVTT artifacts plus file-relative per-file sidecars.
 - Browser transcript playback verification with seeking and active segment highlighting.
