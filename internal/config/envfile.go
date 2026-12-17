@@ -11,19 +11,20 @@ import (
 	"unicode"
 )
 
-// LoadEnvFile loads simple dotenv-style KEY=value assignments without
-// overriding variables already present in the process environment. Missing
-// files are ignored so the same binary works with or without a .env file.
-func LoadEnvFile(path string) error {
+// ReadEnvFile reads simple dotenv-style KEY=value assignments without
+// changing the process environment. Missing files return an empty map so the
+// same binary works with or without a .env file.
+func ReadEnvFile(path string) (map[string]string, error) {
+	values := make(map[string]string)
 	if path == "" || strings.EqualFold(path, "none") {
-		return nil
+		return values, nil
 	}
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return values, nil
 	}
 	if err != nil {
-		return fmt.Errorf("open env file: %w", err)
+		return nil, fmt.Errorf("open env file: %w", err)
 	}
 	defer file.Close()
 
@@ -33,20 +34,33 @@ func LoadEnvFile(path string) error {
 		lineNumber++
 		key, value, ok, err := parseEnvLine(scanner.Text())
 		if err != nil {
-			return fmt.Errorf("%s:%d: %w", path, lineNumber, err)
+			return nil, fmt.Errorf("%s:%d: %w", path, lineNumber, err)
 		}
-		if !ok {
-			continue
+		if ok {
+			values[key] = value
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read env file: %w", err)
+	}
+	return values, nil
+}
+
+// LoadEnvFile loads simple dotenv-style KEY=value assignments without
+// overriding variables already present in the process environment. Missing
+// files are ignored so the same binary works with or without a .env file.
+func LoadEnvFile(path string) error {
+	values, err := ReadEnvFile(path)
+	if err != nil {
+		return err
+	}
+	for key, value := range values {
 		if _, exists := os.LookupEnv(key); exists {
 			continue
 		}
 		if err := os.Setenv(key, value); err != nil {
 			return fmt.Errorf("set %s: %w", key, err)
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("read env file: %w", err)
 	}
 	return nil
 }

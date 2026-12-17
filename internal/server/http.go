@@ -19,9 +19,10 @@ import (
 	"time"
 	"unicode"
 
-	"transcribe/internal/abs"
-	"transcribe/internal/config"
-	"transcribe/internal/web"
+	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/buildinfo"
+	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/web"
 )
 
 type Config struct {
@@ -32,6 +33,7 @@ type Config struct {
 	ABSClient          *abs.Client
 	ABSLibraryRoots    []string
 	ABSPathMappings    []config.PathMapping
+	Settings           *config.Editor
 }
 
 type Server struct {
@@ -58,7 +60,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}/files/{index}/audio", s.handleFileAudio)
 	mux.HandleFunc("POST /api/jobs/{id}/publish", s.handlePublishJob)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
+	mux.HandleFunc("GET /api/settings", s.handleSettingsView)
+	mux.HandleFunc("PATCH /api/settings", s.handleSettingsPatch)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/version", s.handleVersion)
+	mux.HandleFunc("GET /healthz", s.handleLiveness)
 	mux.HandleFunc("GET /api/abs/status", s.handleABSStatus)
 	mux.HandleFunc("GET /api/abs/libraries", s.handleABSLibraries)
 	mux.HandleFunc("GET /api/abs/libraries/{id}/items", s.handleABSLibraryItems)
@@ -421,6 +427,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"backend_count":       len(s.backends),
 		"backends":            s.backends,
 	})
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, buildinfo.Current())
+}
+
+func (s *Server) handleLiveness(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

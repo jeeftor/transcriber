@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"transcribe/internal/abs"
-	"transcribe/internal/config"
-	"transcribe/internal/inventory"
+	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/inventory"
 )
 
 type itemReport struct {

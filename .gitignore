@@ -2,8 +2,11 @@
 /transcribe-bench
 /transcribe-inventory
 /data/
+/config.yaml
 /dist/
 *.test
 .env
 .env.*
 !.env.example
+__pycache__/
+*.pyc

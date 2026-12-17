@@ -9,10 +9,10 @@ import (
 	"os"
 	"time"
 
-	"transcribe/internal/benchmark"
-	"transcribe/internal/config"
-	"transcribe/internal/lemonade"
-	"transcribe/internal/textalign"
+	"github.com/jeeftor/transcribe/internal/benchmark"
+	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/lemonade"
+	"github.com/jeeftor/transcribe/internal/textalign"
 )
 
 func main() {

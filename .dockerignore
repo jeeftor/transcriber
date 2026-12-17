@@ -1,6 +1,7 @@
 .git/
 transcribe-server
 data/
+config.yaml
 dist/
 *.test
 transcribe-bench
@@ -8,3 +9,5 @@ transcribe-inventory
 .env
 .env.*
 !.env.example
+__pycache__/
+*.pyc

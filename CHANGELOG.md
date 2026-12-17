@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0
+
+- Initial public release engineering baseline.
+- Multi-file audiobook transcription through OpenAI-compatible Whisper endpoints with persistent asynchronous jobs.
+- Merged whole-book TXT, JSON, SRT, and WebVTT artifacts plus file-relative per-file sidecars.
+- Browser transcript playback verification with seeking and active segment highlighting.
+- Audiobookshelf library browsing, item import, direct mounted-library access, API-download fallback, and explicit exact-basename VTT/SRT sidecar publishing.
+- YAML-backed configuration with environment precedence, source-aware settings UI, secret redaction, and restart-pending visibility.
+- Read-only Audiobookshelf transcript inventory CLI and explicit backend benchmark CLI.
+- Multi-architecture container release pipeline with version metadata, SBOM, provenance, container smoke tests, and repository hygiene scanning.

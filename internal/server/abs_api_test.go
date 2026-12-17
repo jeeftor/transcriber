@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/abs"
 )
 
 func TestABSAPIEndpointsSanitizeLocalPaths(t *testing.T) {

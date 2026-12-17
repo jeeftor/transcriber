@@ -13,12 +13,20 @@
       <h1>Transcribe</h1>
       <p>Audiobook transcripts powered by Lemonade Whisper</p>
     </div>
-    <div id="health" class="health unknown">checking Lemonade…</div>
+    <div class="topbar-status"><span id="buildVersion" class="build-version">dev build</span><div id="health" class="health unknown">checking Lemonade…</div></div>
   </header>
+
+  <nav class="workflow-nav" aria-label="Transcription workflow">
+    <div class="workflow-tabs" role="tablist" aria-label="Workflow">
+      <button id="workflowTranscribe" type="button" role="tab" aria-selected="true" data-workflow="transcribe">Transcribe</button>
+      <button id="workflowAudiobookshelf" type="button" role="tab" aria-selected="false" data-workflow="audiobookshelf">Audiobookshelf</button>
+    </div>
+    <button id="settingsToggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="settingsCard">Settings</button>
+  </nav>
 
   <main class="layout">
     <aside class="sidebar">
-      <section class="card upload-card">
+      <section id="uploadCard" class="card upload-card">
         <div class="card-heading">
           <h2>New transcript</h2>
           <span class="eyebrow">Milestone 1</span>
@@ -54,6 +62,7 @@
           <span class="eyebrow">library import</span>
         </div>
         <div id="absStatus" class="upload-status">checking Audiobookshelf…</div>
+        <button id="absOpenSettings" type="button" class="ghost hidden">Open settings</button>
         <label class="field">
           <span>Library</span>
           <select id="absLibraries"></select>
@@ -67,6 +76,23 @@
         <div id="absResults" class="abs-results empty">No Audiobookshelf results yet</div>
         <div id="absItemDetail" class="abs-item-detail hidden"></div>
         <button id="absTranscribe" class="primary hidden" disabled>Transcribe selected book</button>
+      </section>
+
+
+      <section id="settingsCard" class="card settings-card hidden">
+        <div class="card-heading">
+          <h2>Settings</h2>
+          <span class="eyebrow">restart applies</span>
+        </div>
+        <p class="hint">Environment overrides win and are locked here. YAML changes are saved for the next server restart. Secret values are never shown.</p>
+        <div id="settingsStatus" class="upload-status">loading settings…</div>
+        <form id="settingsForm" autocomplete="off">
+          <div id="settingsFields" class="settings-fields empty">Settings unavailable</div>
+          <div class="settings-actions">
+            <button id="settingsSave" type="button" class="primary" disabled>Save changes</button>
+            <button id="settingsDiscard" type="button" class="ghost" disabled>Discard edits</button>
+          </div>
+        </form>
       </section>
 
       <section class="card jobs-card">

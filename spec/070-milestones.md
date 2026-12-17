@@ -5,7 +5,7 @@ Parent: [000-master.md](000-master.md)
 
 ## Milestone 0 — repository/naming/spec baseline
 
-Status: implemented except for the initial commit, which awaits explicit maintainer confirmation
+Status: implemented
 
 Scope:
 
@@ -57,11 +57,11 @@ Acceptance criteria:
 
 ## Milestone 3 — configuration, backend visibility, metrics, and benchmarking
 
-Status: partial — `.env` loading, backend visibility, aggregate health, and initial benchmark runner are implemented; per-backend capabilities, capacity-aware scheduling, and per-part operational metrics remain specified
+Status: partial — `.env` loading, YAML-backed settings editor/API, backend visibility, aggregate health, and initial benchmark runner are implemented; per-backend capabilities, capacity-aware scheduling, hot reload/restart orchestration, and per-part operational metrics remain specified
 
 Scope:
 
-- structured environment-neutral configuration while preserving existing env vars, progressing toward the YAML-backed settings UI in [130-configuration.md](130-configuration.md)
+- structured environment-neutral configuration while preserving existing env vars, including the YAML-backed settings UI in [130-configuration.md](130-configuration.md)
 - per-backend model/capability/concurrency settings
 - backend health/capacity-aware scheduling improvements
 - per-part operational metrics
@@ -74,7 +74,7 @@ Status: implemented and live-validated for a small multi-file item; AudioBooth c
 Implemented scope:
 
 - Audiobookshelf API client (status/libraries/items/search/detail/file download/scan)
-- library browse, search, and item inspect UI
+- Audiobookshelf-focused workflow tab with library browse, search, and item inspect UI
 - asynchronous item transcription import (`POST /api/abs/items/{id}/transcribe`) with duplicate-active-job protection
 - direct mounted-library reads under configured `ABS_LIBRARY_ROOTS` with `ABS_PATH_MAP` server-to-local path translation
 - portable API file-download fallback when files are not directly readable
@@ -150,3 +150,24 @@ Possible scope:
 - retention/cleanup policies
 
 Chunking shall not start until the overlap/merge semantics in [020-transcription-pipeline.md](020-transcription-pipeline.md#tp-9-fixed-size-chunking--specified-deferred) are implemented and tested.
+
+## Milestone 9 — public release engineering
+
+Status: partial — release specification, version metadata, scratch image, license bundling, hygiene scanning, CI, and tag-driven GHCR publishing are implemented; first public repository creation, first tag, first GHCR publication, and public package visibility remain pending
+
+Scope:
+
+- public/private confidential-data boundary enforced in CI
+- MIT license, README, changelog, and pinned Compose example
+- version/commit/build-date metadata in binary, API, UI, logs, and image labels
+- static non-root scratch image with healthcheck and runtime license notices
+- GitHub Actions CI and semantic-version-tag release pipeline
+- multi-architecture GHCR image with SBOM and provenance
+
+Acceptance criteria:
+
+- no confidential data exists in the working tree or reachable git history
+- CI passes without private services or credentials
+- release workflow publishes `linux/amd64` and `linux/arm64` images for `vX.Y.Z`
+- exact release tags are immutable and floating aliases only move forward
+- the private deployment consumes a pinned published image rather than a local ad-hoc build

@@ -9,8 +9,8 @@ import (
 // PathMapping maps one Audiobookshelf server-local path prefix to the path
 // where the same tree is visible to Transcribe.
 type PathMapping struct {
-	Server string `json:"server"`
-	Local  string `json:"local"`
+	Server string `json:"server" yaml:"server"`
+	Local  string `json:"local" yaml:"local"`
 }
 
 // ParsePathMappings parses comma-separated server=local mappings, for example:

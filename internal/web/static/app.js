@@ -19,10 +19,21 @@ const state = {
     results: [],
     selectedItem: null,
   },
+  settings: {
+    view: null,
+    dirty: new Set(),
+  },
+  workflow: 'transcribe',
 };
 
 const el = {
   health: document.getElementById('health'),
+  buildVersion: document.getElementById('buildVersion'),
+  workflowTranscribe: document.getElementById('workflowTranscribe'),
+  workflowAudiobookshelf: document.getElementById('workflowAudiobookshelf'),
+  settingsToggle: document.getElementById('settingsToggle'),
+  uploadCard: document.getElementById('uploadCard'),
+  settingsCard: document.getElementById('settingsCard'),
   bookName: document.getElementById('bookName'),
   model: document.getElementById('model'),
   dropzone: document.getElementById('dropzone'),
@@ -39,6 +50,12 @@ const el = {
   absItemDetail: document.getElementById('absItemDetail'),
   absError: document.getElementById('absError'),
   absTranscribe: document.getElementById('absTranscribe'),
+  absOpenSettings: document.getElementById('absOpenSettings'),
+  settingsStatus: document.getElementById('settingsStatus'),
+  settingsForm: document.getElementById('settingsForm'),
+  settingsFields: document.getElementById('settingsFields'),
+  settingsSave: document.getElementById('settingsSave'),
+  settingsDiscard: document.getElementById('settingsDiscard'),
   refreshButton: document.getElementById('refreshButton'),
   jobsList: document.getElementById('jobsList'),
   emptyDetail: document.getElementById('emptyDetail'),
@@ -126,6 +143,18 @@ function formatDate(value) {
   return new Date(value).toLocaleString();
 }
 
+
+async function loadVersion() {
+  try {
+    const version = await api('/api/version');
+    const commit = version.commit && version.commit !== 'unknown' ? ` · ${version.commit.slice(0, 10)}` : '';
+    el.buildVersion.textContent = `${version.version || 'dev'}${commit}`;
+    el.buildVersion.title = version.date ? `built ${version.date}` : 'development build';
+  } catch (_) {
+    el.buildVersion.textContent = 'dev build';
+  }
+}
+
 async function loadConfig() {
   state.config = await api('/api/config');
   el.model.value = state.config.default_model;
@@ -160,6 +189,225 @@ async function refreshJobs() {
     }
   } finally {
     state.refreshing = false;
+  }
+}
+
+function workflowFromLocation() {
+  const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (hash === 'audiobookshelf' || hash === 'transcribe') return hash;
+  return localStorage.getItem('transcribe.workflow') || 'transcribe';
+}
+
+function setWorkflow(workflow, updateHash = true) {
+  if (workflow !== 'audiobookshelf') workflow = 'transcribe';
+  state.workflow = workflow;
+  localStorage.setItem('transcribe.workflow', workflow);
+  for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf]) {
+    const selected = button.dataset.workflow === workflow;
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-selected', String(selected));
+  }
+  el.uploadCard.classList.toggle('hidden', workflow !== 'transcribe');
+  el.absCard.classList.toggle('hidden', workflow !== 'audiobookshelf');
+  if (workflow === 'audiobookshelf') {
+    loadABS();
+  }
+  if (updateHash && window.location.hash !== `#/${workflow}`) {
+    history.replaceState(null, '', `#/${workflow}`);
+  }
+}
+
+function setSettingsOpen(open) {
+  el.settingsCard.classList.toggle('hidden', !open);
+  el.settingsToggle.setAttribute('aria-expanded', String(open));
+  el.settingsToggle.classList.toggle('selected', open);
+  localStorage.setItem('transcribe.settingsOpen', String(open));
+  if (open && !state.settings.view) loadSettings();
+}
+
+function setABSControlsDisabled(disabled) {
+  for (const control of [el.absLibraries, el.absSearch, el.absSearchButton]) {
+    control.disabled = disabled;
+  }
+}
+
+async function loadSettings() {
+  try {
+    state.settings.view = await api('/api/settings');
+    state.settings.dirty.clear();
+    renderSettings();
+  } catch (error) {
+    el.settingsStatus.className = 'upload-status error';
+    el.settingsStatus.textContent = `Settings unavailable: ${error.message}`;
+    el.settingsFields.className = 'settings-fields empty';
+    el.settingsFields.textContent = 'Could not load settings';
+  }
+}
+
+function settingsEntries() {
+  const fields = state.settings.view?.fields || {};
+  return Object.entries(fields).sort((a, b) => {
+    const section = a[1].section.localeCompare(b[1].section);
+    return section || a[1].label.localeCompare(b[1].label);
+  });
+}
+
+function settingInputValue(field) {
+  if (field.secret) return '';
+  if (field.type === 'stringList') return Array.isArray(field.value) ? field.value.join(', ') : '';
+  if (field.type === 'pathMappings') {
+    return Array.isArray(field.value) ? field.value.map(mapping => `${mapping.server}=${mapping.local}`).join('\n') : '';
+  }
+  return field.value ?? '';
+}
+
+function renderSettings() {
+  const view = state.settings.view;
+  if (!view) return;
+  const entries = settingsEntries();
+  if (!entries.length) {
+    el.settingsFields.className = 'settings-fields empty';
+    el.settingsFields.textContent = 'No settings exposed';
+    return;
+  }
+  el.settingsFields.className = 'settings-fields';
+  let currentSection = '';
+  const html = [];
+  for (const [path, field] of entries) {
+    if (field.section !== currentSection) {
+      currentSection = field.section;
+      html.push(`<h3>${escapeHtml(currentSection)}</h3>`);
+    }
+    const value = settingInputValue(field);
+    const locked = !field.editable;
+    const dirty = state.settings.dirty.has(path);
+    const common = `data-setting-path="${escapeHtml(path)}" name="${escapeHtml(path)}" ${locked ? 'disabled' : ''}`;
+    let input = '';
+    if (field.type === 'bool') {
+      input = `<input type="checkbox" ${common} ${field.value ? 'checked' : ''}>`;
+    } else if (field.type === 'int' || field.type === 'int64') {
+      input = `<input type="number" ${common} value="${escapeHtml(value)}" min="1">`;
+    } else if (field.type === 'stringList' || field.type === 'pathMappings') {
+      const rows = field.type === 'pathMappings' ? 4 : 2;
+      input = `<textarea rows="${rows}" ${common} spellcheck="false">${escapeHtml(value)}</textarea>`;
+    } else if (field.secret) {
+      input = `<input type="password" ${common} value="" placeholder="${field.set ? 'set — enter to replace or clear' : 'not set'}" autocomplete="off">`;
+    } else {
+      input = `<input type="text" ${common} value="${escapeHtml(value)}" spellcheck="false">`;
+    }
+    const pending = field.pending !== undefined || field.pendingSet;
+    html.push(`
+      <div class="setting-field${locked ? ' locked' : ''}${dirty ? ' dirty' : ''}">
+        <label class="setting-control ${field.type === 'bool' ? 'setting-checkbox' : ''}">
+          <span>${escapeHtml(field.label)}</span>
+          ${input}
+        </label>
+        <div class="setting-meta">
+          <span class="source source-${escapeHtml(field.source)}">${escapeHtml(field.source)}</span>
+          <span>${escapeHtml(field.envVar || '')}</span>
+          ${locked ? `<span>${escapeHtml(field.reason || 'locked')}</span>` : ''}
+          ${pending ? `<span class="pending">saved change pending restart</span>` : ''}
+        </div>
+        ${field.help ? `<small class="hint">${escapeHtml(field.help)}</small>` : ''}
+      </div>`);
+  }
+  el.settingsFields.innerHTML = html.join('');
+  for (const input of el.settingsFields.querySelectorAll('[data-setting-path]')) {
+    const mark = () => {
+      state.settings.dirty.add(input.dataset.settingPath);
+      updateSettingsButtons();
+      input.closest('.setting-field')?.classList.add('dirty');
+    };
+    input.addEventListener(input.type === 'checkbox' ? 'change' : 'input', mark);
+  }
+  updateSettingsStatus();
+  updateSettingsButtons();
+}
+
+function updateSettingsStatus(message = '') {
+  const view = state.settings.view;
+  el.settingsStatus.className = 'upload-status';
+  if (message) {
+    el.settingsStatus.textContent = message;
+    return;
+  }
+  if (view?.restartRequired) {
+    el.settingsStatus.textContent = 'Saved changes are pending server restart. Active values remain visible until restart.';
+  } else if (view?.readOnly) {
+    el.settingsStatus.textContent = 'The YAML configuration file is read-only; settings cannot be edited here.';
+  } else {
+    el.settingsStatus.textContent = 'Settings loaded.';
+  }
+}
+
+function updateSettingsButtons() {
+  const dirty = state.settings.dirty.size > 0;
+  el.settingsSave.disabled = !dirty;
+  el.settingsDiscard.disabled = !dirty;
+}
+
+function parseSettingValue(path, field, input) {
+  if (field.type === 'bool') return input.checked;
+  if (field.type === 'int' || field.type === 'int64') {
+    const value = Number(input.value);
+    if (!Number.isInteger(value)) throw new Error(`${field.label} must be an integer`);
+    return value;
+  }
+  if (field.type === 'stringList') {
+    return input.value.split(/[\n,]/).map(value => value.trim()).filter(Boolean);
+  }
+  if (field.type === 'pathMappings') {
+    return input.value.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const separator = line.indexOf('=');
+      if (separator < 1) throw new Error(`${field.label} entries must use server=local`);
+      return { server: line.slice(0, separator).trim(), local: line.slice(separator + 1).trim() };
+    });
+  }
+  return input.value;
+}
+
+function assignNestedSetting(target, path, value) {
+  const parts = path.split('.');
+  let current = target;
+  for (const part of parts.slice(0, -1)) {
+    current[part] = current[part] || {};
+    current = current[part];
+  }
+  current[parts[parts.length - 1]] = value;
+}
+
+async function saveSettings() {
+  const view = state.settings.view;
+  if (!view || !state.settings.dirty.size) return;
+  const patch = {};
+  try {
+    for (const path of state.settings.dirty) {
+      const input = el.settingsFields.querySelector(`[data-setting-path="${CSS.escape(path)}"]`);
+      const field = view.fields[path];
+      if (!input || !field) continue;
+      assignNestedSetting(patch, path, parseSettingValue(path, field, input));
+    }
+  } catch (error) {
+    el.settingsStatus.className = 'upload-status error';
+    el.settingsStatus.textContent = error.message;
+    return;
+  }
+  el.settingsSave.disabled = true;
+  el.settingsStatus.className = 'upload-status';
+  el.settingsStatus.textContent = 'Saving settings…';
+  try {
+    state.settings.view = await api('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    state.settings.dirty.clear();
+    renderSettings();
+    updateSettingsStatus(state.settings.view.restartRequired ? 'Settings saved. Restart the server to apply them.' : 'Settings saved; active values were unchanged.');
+  } catch (error) {
+    el.settingsStatus.className = 'upload-status error';
+    el.settingsStatus.textContent = error.message;
+    updateSettingsButtons();
   }
 }
 
@@ -262,11 +510,17 @@ async function renderDetail(job) {
 
 async function loadABS() {
   if (!state.config?.abs_configured) {
-    el.absCard.classList.add('hidden');
+    state.abs.configured = false;
+    setABSControlsDisabled(true);
+    el.absOpenSettings.classList.remove('hidden');
+    el.absStatus.textContent = 'Audiobookshelf is not configured. Set the server and API key in Settings, then restart Transcribe.';
+    el.absResults.className = 'abs-results empty';
+    el.absResults.textContent = 'Connect Audiobookshelf to browse library books';
     return;
   }
   state.abs.configured = true;
-  el.absCard.classList.remove('hidden');
+  setABSControlsDisabled(false);
+  el.absOpenSettings.classList.add('hidden');
   try {
     const status = await api('/api/abs/status');
     if (!status.ok) {
@@ -624,6 +878,11 @@ async function upload() {
 }
 
 function wireEvents() {
+  el.workflowTranscribe.addEventListener('click', () => setWorkflow('transcribe'));
+  el.workflowAudiobookshelf.addEventListener('click', () => setWorkflow('audiobookshelf'));
+  el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
+  el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
+  window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));
   el.dropzone.addEventListener('click', () => el.fileInput.click());
   el.dropzone.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -650,6 +909,13 @@ function wireEvents() {
   });
   el.absTranscribe.addEventListener('click', transcribeSelectedABSItem);
   el.refreshButton.addEventListener('click', refreshJobs);
+  el.settingsForm.addEventListener('submit', event => event.preventDefault());
+  el.settingsSave.addEventListener('click', saveSettings);
+  el.settingsDiscard.addEventListener('click', () => {
+    state.settings.dirty.clear();
+    renderSettings();
+    updateSettingsStatus('Edits discarded.');
+  });
   el.audioPlayer.addEventListener('timeupdate', () => updatePlaybackHighlight());
   el.audioPlayer.addEventListener('seeked', () => updatePlaybackHighlight(true));
   el.cancelJob.addEventListener('click', async () => {
@@ -729,6 +995,8 @@ function wireEvents() {
 
 async function boot() {
   wireEvents();
+  setWorkflow(workflowFromLocation(), false);
+  setSettingsOpen(localStorage.getItem('transcribe.settingsOpen') === 'true');
   renderSelectedFiles();
   try {
     await loadConfig();
@@ -736,7 +1004,7 @@ async function boot() {
     el.uploadStatus.className = 'upload-status error';
     el.uploadStatus.textContent = `Config load failed: ${error.message}`;
   }
-  await Promise.allSettled([checkHealth(), refreshJobs(), loadABS()]);
+  await Promise.allSettled([loadVersion(), checkHealth(), refreshJobs(), loadABS(), loadSettings()]);
   setInterval(refreshJobs, 3000);
   setInterval(checkHealth, 15000);
 }

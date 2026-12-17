@@ -3,7 +3,7 @@ package inventory
 import (
 	"testing"
 
-	"transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/abs"
 )
 
 func TestAnalyzeItemCoverage(t *testing.T) {

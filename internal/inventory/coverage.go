@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/abs"
 )
 
 // FormatState describes whether one sidecar format exists for one audio file.

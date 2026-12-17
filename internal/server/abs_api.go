@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"transcribe/internal/abs"
-	"transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/config"
 )
 
 type absLibraryPublic struct {
@@ -95,6 +95,9 @@ func (s *Server) redactConfiguredError(err error) error {
 	}
 	if s.manager != nil && s.manager.Store() != nil {
 		paths = append(paths, filepath.Clean(s.manager.Store().Dir()))
+	}
+	if s.config.Settings != nil {
+		paths = append(paths, filepath.Clean(s.config.Settings.Path()))
 	}
 	return errors.New(redactSensitivePaths(err.Error(), paths...))
 }

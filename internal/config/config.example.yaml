@@ -1,0 +1,19 @@
+server:
+  listen: ":8087"
+  data_dir: "./data"
+  workers: 1
+  upload_max_bytes: 8589934592
+  transcription_timeout: 8h
+
+transcription:
+  endpoints:
+    - http://localhost:13305
+  model: Whisper-Large-v3-Turbo
+  api_key: ""
+  vtt_word_timestamps: true
+
+audiobookshelf:
+  server: ""
+  api_key: ""
+  library_roots: []
+  path_mappings: []

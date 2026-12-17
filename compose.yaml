@@ -1,0 +1,31 @@
+name: transcribe
+
+services:
+  transcribe:
+    image: ghcr.io/jeeftor/transcribe:0.1.0
+    container_name: transcribe
+    read_only: true
+    environment:
+      # Point this at your OpenAI-compatible Whisper transcription server.
+      # The value below is a documentation placeholder, not a default service.
+      WHISPER_ENDPOINT: http://whisper-backend.example.lan:13305
+      WHISPER_MODEL: Whisper-Large-v3-Turbo
+      TRANSCRIBE_ENV_FILE: none
+      # Optional Audiobookshelf integration:
+      # ABS_SERVER: http://audiobookshelf.example.lan:13378
+      # ABS_API_KEY: <audiobookshelf-api-token>
+      # ABS_LIBRARY_ROOTS: /media/audiobooks
+      # ABS_PATH_MAP: /data/audiobooks=/media/audiobooks
+    volumes:
+      - transcribe-config:/config
+      - transcribe-data:/data
+      # Optional direct library access for sidecar publishing. Mount only the
+      # audiobook trees Transcribe is allowed to read and write.
+      # - /srv/audiobooks:/media/audiobooks
+    ports:
+      - 127.0.0.1:8087:8087
+    restart: unless-stopped
+
+volumes:
+  transcribe-config:
+  transcribe-data:

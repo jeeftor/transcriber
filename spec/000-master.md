@@ -27,7 +27,8 @@ The implemented foundation accepts one or more audio files through a browser UI,
 | [100-automation.md](100-automation.md) | Inventory scanning and conservative nightly automation |
 | [110-testing-benchmarking.md](110-testing-benchmarking.md) | Fake backends, fixtures, golden tests, metrics, and benchmark tooling |
 | [120-epub-alignment.md](120-epub-alignment.md) | EPUB-assisted correction, proper nouns, chapter evidence, and future media overlays |
-| [130-configuration.md](130-configuration.md) | YAML-backed configuration precedence, secrets, and future settings UI |
+| [130-configuration.md](130-configuration.md) | YAML-backed configuration precedence, secrets, and settings UI |
+| [140-release.md](140-release.md) | Public CI, image release, versioning, and confidential-data boundaries |
 
 ## Cross-cutting requirements
 
@@ -57,22 +58,22 @@ The service may run on a trusted private network by default. If exposed through 
 
 As of 2026-12-17 the repository contains working Milestone 1, 2, and 4 implementations:
 
-- Go 1.25 server, static embedded dependency-free JavaScript UI
+- Go 1.25 server, static embedded dependency-free JavaScript UI with separate hash-linkable Transcribe and Audiobookshelf workflows
 - Multi-file upload with browser upload progress
 - Persistent asynchronous jobs in `DATA_DIR`
 - Sequential per-file transcription through one or more configured Whisper-compatible endpoints with round-robin job assignment
 - `verbose_json` parsing, multi-file timestamp merging, merged and per-file TXT/JSON/SRT/VTT output
 - Job cancel and retry
-- `.env` file loading with real-environment precedence and `WHISPER_*` configuration names (legacy `LEMONADE_*` aliases retained)
+- YAML-backed configuration with embedded first-start example, `.env` compatibility, real-environment precedence, source-aware settings API/UI, secret redaction, and `WHISPER_*` configuration names (legacy `LEMONADE_*` aliases retained)
 - Audiobookshelf library browse/search, item detail, and asynchronous item transcription import with direct mounted-library reads plus API-download fallback
 - Source size/mtime fingerprint verification before and after direct-library transcription so changed audio cannot silently produce a publishable mismatched transcript
 - User-triggered exact-basename `.vtt`/`.srt` sidecar publishing with atomic writes, overwrite control, path validation under configured library roots, and post-publish item scan; live-validated on a small multi-file Audiobookshelf item
 - Browser playback verification: range-enabled per-file audio streaming, clickable transcript seeking, and active segment highlighting
-- Docker image build
+- Static non-root multi-architecture-capable Docker image with version metadata, liveness command, license bundle, and release publishing specification
 - Read-only `transcribe-inventory` CLI for Audiobookshelf sidecar coverage reports
 - Initial `transcribe-bench` CLI for backend throughput/quality measurements
 
-Known current limitations: YAML-backed settings UI, server-side inventory/nightly automation, chapter upload, EPUB-assisted server correction, operational job metrics, and capability-aware scheduling remain specified future work. Direct publishing requires the Audiobookshelf library storage to be mounted into Transcribe and configured through `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP`; there is no API-upload publishing path. All configured backends use the same default model and API key, and scheduling is simple round-robin rather than capability/health/capacity aware. The full multi-backend model in [010-backends.md](010-backends.md) is required architecture and remains follow-on roadmap work.
+Known current limitations: the first public GitHub repository/image publication is still pending, settings changes require restart rather than hot reload, direct single-file config bind mounts are not editable in-place, server-side inventory/nightly automation, chapter upload, EPUB-assisted server correction, operational job metrics, and capability-aware scheduling remain specified future work. Direct publishing requires the Audiobookshelf library storage to be mounted into Transcribe and configured through `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP`; there is no API-upload publishing path. All configured backends use the same default model and API key, and scheduling is simple round-robin rather than capability/health/capacity aware. The full multi-backend model in [010-backends.md](010-backends.md) is required architecture and remains follow-on roadmap work.
 
 ## Requirement status notation
 

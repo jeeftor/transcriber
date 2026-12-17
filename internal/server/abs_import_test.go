@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"transcribe/internal/abs"
-	"transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/config"
 )
 
 func TestABSImportEndToEndUsesAPIDownloadFallback(t *testing.T) {

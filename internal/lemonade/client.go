@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"transcribe/internal/transcribe"
+	"github.com/jeeftor/transcribe/internal/transcribe"
 )
 
 // Client is a small OpenAI-compatible Lemonade transcription client.

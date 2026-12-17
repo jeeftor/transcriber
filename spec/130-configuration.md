@@ -1,6 +1,6 @@
 # Configuration and Settings Interface Specification
 
-Status: specified — current implementation uses environment/`.env` only; YAML-backed settings UI is future work  
+Status: partially implemented — YAML loading/creation, precedence, redacted settings API, atomic patching, and browser editor are implemented; direct single-file bind-mount write preservation and richer operator migration tooling remain future work
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
@@ -14,12 +14,12 @@ The design is informed by nzb-scout's configuration model but adapted to Transcr
 Configuration precedence, lowest to highest, shall be:
 
 1. built-in defaults
-2. legacy/local `.env` values loaded for development convenience
-3. YAML configuration file values
+2. YAML configuration file values
+3. legacy/local `.env` values loaded for development convenience
 4. real process environment variables, including supported legacy aliases
 5. explicit command-line flags, if such flags are added later
 
-This means real environment variables always win. `.env` remains a convenience for local development and existing deployments, but the YAML file is the canonical editable persistent configuration because otherwise stale `.env` values can silently override settings saved through the UI.
+This means real environment variables always win. `.env` is treated as env-like local configuration and therefore also wins over YAML. That ordering preserves existing environment-first deployments during migration: a generated YAML file full of default values must not silently override a working `.env`. Operators who want YAML to control a value should remove the corresponding `.env`/environment override; the Settings UI makes that lock visible.
 
 A missing YAML file may be created from an embedded environment-neutral example on first start. Creation shall use owner-only permissions where practical and shall never copy secret environment values into the file automatically.
 
@@ -43,7 +43,7 @@ Secret values such as Whisper backend tokens and Audiobookshelf API tokens shall
 - report only whether they are set and their source
 - support deployment-managed secret files through `_FILE` variants where practical, with `_FILE` taking precedence over the direct variable when both are present
 
-Initial settings UI editing may exclude secrets entirely or treat them as write-only fields. Omitting a secret field in a patch shall retain the saved value.
+Secret fields are write-only in the settings UI. Entering a value replaces the saved secret; entering nothing leaves it unchanged unless the user deliberately edits and saves an empty value. Secret values are never returned by the API. YAML files containing secrets must remain owner-only.
 
 ## CFG-4: Effective configuration visibility
 
@@ -63,22 +63,23 @@ Settings edits shall:
 
 - validate the complete merged candidate before writing
 - reject unknown fields and type mismatches
-- reject fields locked by env, env-file, or flag overrides
+- reject fields locked by dotenv, env, env-file, or flag overrides
 - preserve unrelated YAML content where practical
-- write atomically, with direct-file bind-mount behavior considered before implementation
+- write atomically using a temporary file plus rename; direct single-file bind mounts currently make the file read-only to the editor because rename cannot replace the mount point. Directory mounts are the supported editable deployment shape for now
 - leave the existing file untouched after validation or write failure
 - distinguish active values from saved values awaiting restart
 
-Hot reload is not required for the first implementation. Saved changes may require restart; the UI shall make that explicit.
+Hot reload is not implemented. All saved changes require restart; the UI shows active values separately from pending saved values and makes the restart requirement explicit.
 
 ## CFG-6: Browser settings UI
 
-The initial UI should group settings into a small number of sections:
+The implemented UI groups settings into these sections:
 
 - **Server** — listen address, data directory, worker count, upload limit, transcription timeout
 - **Transcription backends** — endpoints, default model, word-level VTT behavior, future per-backend capabilities
 - **Audiobookshelf** — server connection, library roots, path mappings
-- **Advanced** — environment file behavior and diagnostics/restart information
+
+An **Advanced** section for environment-file behavior, diagnostics, and possible restart orchestration remains future work.
 
 Fields overridden by deployment environment shall be visibly locked rather than silently editable. The UI shall show the exact environment variable names needed for deployment-managed configuration.
 

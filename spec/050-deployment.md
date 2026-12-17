@@ -5,20 +5,21 @@ Parent: [000-master.md](000-master.md)
 
 ## Runtime requirements
 
-- Go 1.25+ for source builds
+- Go 1.25+ for source builds; CI/release images use a newer supported security-patched Go toolchain when required by binary vulnerability scanning
 - Linux/amd64 initial target
 - persistent writable `DATA_DIR`
 - network access to configured transcription backend(s)
 
 ## Configuration
 
-At startup the server loads environment variables from `.env` in the working directory (implemented). `TRANSCRIBE_ENV_FILE` overrides the file path; setting it to `none` disables file loading. Real process environment variables always take precedence over values from the file.
+At startup the server loads YAML configuration, `.env`, and real environment variables (implemented). Precedence is built-in defaults < YAML < `.env` < real process environment. `.env` is intentionally stronger than YAML so existing environment-first deployments are not silently overridden by a generated YAML file. `TRANSCRIBE_CONFIG` selects the YAML path (default `./config.yaml`; Docker sets `/config/config.yaml`); missing files are created owner-only from an embedded environment-neutral example. `TRANSCRIBE_ENV_FILE` overrides the dotenv path; setting it to `none` disables dotenv loading. Real process environment variables always take precedence over both files.
 
 Current environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TRANSCRIBE_ENV_FILE` | `.env` | environment file path; `none` disables loading |
+| `TRANSCRIBE_CONFIG` | `./config.yaml` | YAML configuration file path; Docker uses `/config/config.yaml` |
+| `TRANSCRIBE_ENV_FILE` | `.env` | dotenv file path; `none` disables loading |
 | `LISTEN_ADDR` | `:8087` | HTTP bind address |
 | `DATA_DIR` | `./data` | job/upload/artifact store |
 | `WHISPER_ENDPOINT` | `http://localhost:13305` | single OpenAI-compatible backend URL |
@@ -35,13 +36,13 @@ Current environment variables:
 | `UPLOAD_MAX_BYTES` | `8589934592` | total multipart request cap |
 | `VTT_WORD_TIMESTAMPS` | `true` | emit inline word timestamp tags in WebVTT when backend word timings exist |
 
-Future richer multi-backend configuration must preserve these as compatibility defaults where practical. Current multi-backend configuration shares the same default model and API key across every URL. The planned YAML-backed editable configuration model, precedence rules, source visibility, secret handling, and settings UI are specified in [130-configuration.md](130-configuration.md).
+Future richer multi-backend configuration must preserve these as compatibility defaults where practical. Current multi-backend configuration shares the same default model and API key across every URL. The YAML-backed editable configuration model, precedence rules, source visibility, secret handling, and settings UI are implemented as described in [130-configuration.md](130-configuration.md). Directory-mounted config volumes are currently required for in-place UI editing; direct single-file bind mounts are read-only to the atomic rename writer.
 
 Defaults must remain environment-neutral. Real backend URLs, hostnames, reverse-proxy configuration, credentials, and deployment-specific network details belong in private deployment configuration, not in this repository.
 
 ## Docker — implemented
 
-The Dockerfile shall produce a small static-image deployment with a non-root user and `/data` volume. Production deployments should set `WHISPER_ENDPOINT` or `WHISPER_ENDPOINTS` explicitly; the default `localhost` backend is only a safe local-development fallback. Deployments that publish sidecars must also mount the Audiobookshelf library storage into the container and configure `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP` consistently.
+The Dockerfile produces a static non-root scratch image with `/data` plus `/config` volumes. Release builds cross-compile for `linux/amd64` and `linux/arm64`, inject version/commit/build-date metadata, include CA certificates and license notices, and expose an exec-form healthcheck using the same binary. See [140-release.md](140-release.md) for publication requirements. Production deployments should set `WHISPER_ENDPOINT` or `WHISPER_ENDPOINTS` explicitly; the default `localhost` backend is only a safe local-development fallback. Deployments that publish sidecars must also mount the Audiobookshelf library storage into the container and configure `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP` consistently.
 
 ## Deployment topology — specified
 
@@ -62,6 +63,10 @@ Before exposing through a public reverse proxy, Internet tunnel, broadly availab
 5. Document the exposure pattern in the private deployment environment, not in this public repository.
 
 Reverse proxies and edge networks may impose request-body limits lower than `UPLOAD_MAX_BYTES`. Large audiobook uploads may therefore require a trusted-network path or a future chunked/resumable upload design even when the server itself accepts larger requests.
+
+## Version and health endpoints — implemented
+
+`GET /healthz` is dependency-free process liveness suitable for container healthchecks. `GET /api/health` checks configured transcription backends and may fail when upstream inference is unavailable. `GET /api/version` returns public version, commit, and build-date metadata. The binary also supports `transcribe-server version` and `transcribe-server healthcheck`.
 
 ## Operational considerations — specified
 

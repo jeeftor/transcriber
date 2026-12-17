@@ -10,6 +10,8 @@ Greenfield Go + dependency-free JavaScript transcript server. It accepts one or 
 - `make bench-build` — build `./transcribe-bench` for explicit backend benchmark runs.
 - `make inventory-build` — build `./transcribe-inventory` for read-only Audiobookshelf transcript coverage scans.
 - `make docker-build` — build image `transcribe-server:local`.
+- `make hygiene` — scan tracked/untracked non-ignored files and all reachable git history for private deployment details.
+- `make container-smoke` — build and smoke-test the read-only scratch container with disposable volumes.
 - `go vet ./...` — expected clean.
 
 ## Spec-driven development
@@ -18,7 +20,11 @@ This repository uses spec-driven development. `spec/000-master.md` is the master
 
 ## Runtime configuration
 
-Configuration is loaded from `.env` at startup (path override: `TRANSCRIBE_ENV_FILE`; set to `none` to disable). Real environment variables always take precedence over `.env` values.
+Configuration precedence is built-in defaults < `config.yaml` < `.env` < real process environment variables. The server creates an owner-only `config.yaml` from an embedded neutral example when missing. `TRANSCRIBE_CONFIG` selects the YAML path; Docker uses `/config/config.yaml`. `TRANSCRIBE_ENV_FILE` selects the dotenv path (`none` disables it). Do not commit local `config.yaml` or `.env` files.
+
+The browser Settings panel and `/api/settings` expose effective values, sources, lock reasons, and pending restart state. Secrets are never returned. Environment/dotenv overrides lock corresponding YAML edits. Saved YAML changes require server restart; there is no hot reload yet.
+
+Primary variables:
 
 - `WHISPER_ENDPOINT` default `http://localhost:13305`; OpenAI-compatible transcription backend URL
 - `WHISPER_ENDPOINTS` optional comma-separated backend pool; overrides `WHISPER_ENDPOINT` when set
@@ -50,4 +56,4 @@ This repository may become public. Do not commit LAN IP addresses, private hostn
 
 ## Verification
 
-Run `make test`, `go vet ./...`, and `make build`. Browser UI is embedded with `go:embed`, so rebuild/restart the binary after changing files under `internal/web/static`.
+Run `make test`, `go vet ./...`, `make build`, and `make hygiene`. Before public release work, also run `make container-smoke`. Browser UI is embedded with `go:embed`, so rebuild/restart the binary after changing files under `internal/web/static`.

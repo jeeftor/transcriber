@@ -2,69 +2,107 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
-	"transcribe/internal/abs"
-	"transcribe/internal/config"
-	"transcribe/internal/server"
+	"github.com/jeeftor/transcribe/internal/abs"
+	"github.com/jeeftor/transcribe/internal/buildinfo"
+	"github.com/jeeftor/transcribe/internal/config"
+	"github.com/jeeftor/transcribe/internal/server"
 )
 
+func runHealthcheck() int {
+	url := os.Getenv("TRANSCRIBE_HEALTHCHECK_URL")
+	if url == "" {
+		url = "http://127.0.0.1:8087/healthz"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	response, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "healthcheck failed: %v\n", err)
+		return 1
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		fmt.Fprintf(os.Stderr, "healthcheck status: %s\n", response.Status)
+		return 1
+	}
+	return 0
+}
+
+func redactedEndpoints(endpoints []string) []string {
+	redacted := make([]string, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		parsed, err := url.Parse(endpoint)
+		if err != nil {
+			redacted = append(redacted, "<invalid-url>")
+			continue
+		}
+		parsed.User = nil
+		redacted = append(redacted, parsed.String())
+	}
+	return redacted
+}
+
+func printVersion() {
+	if data, err := json.Marshal(buildinfo.Current()); err == nil {
+		fmt.Printf("transcribe-server %s\n", data)
+		return
+	}
+	info := buildinfo.Current()
+	fmt.Printf("transcribe-server %s commit %s built %s\n", info.Version, info.Commit, info.Date)
+}
+
 func main() {
-	envFile := env("TRANSCRIBE_ENV_FILE", ".env")
-	if err := config.LoadEnvFile(envFile); err != nil {
-		log.Fatalf("load environment file: %v", err)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "healthcheck":
+			os.Exit(runHealthcheck())
+		case "version":
+			printVersion()
+			return
+		default:
+			fmt.Fprintf(os.Stderr, "usage: transcribe-server [healthcheck|version]\n")
+			os.Exit(2)
+		}
 	}
 
-	listenAddr := env("LISTEN_ADDR", ":8087")
-	dataDir := env("DATA_DIR", "./data")
-	backendURLList := firstEnv("WHISPER_ENDPOINTS", "LEMONADE_URLS")
-	backendURL := firstEnv("WHISPER_ENDPOINT", "LEMONADE_URL")
-	if backendURL == "" {
-		backendURL = "http://localhost:13305"
-	}
-	backendURLs := server.ParseBackendURLs(backendURLList, backendURL)
-	model := firstEnv("WHISPER_MODEL", "LEMONADE_TRANSCRIBE_MODEL")
-	if model == "" {
-		model = "Whisper-Large-v3-Turbo"
-	}
-	apiKey := firstEnv("WHISPER_API_KEY", "LEMONADE_API_KEY")
-	workers := intEnv("TRANSCRIBE_WORKERS", 1)
-	uploadMaxBytes := int64Env("UPLOAD_MAX_BYTES", 8<<30)
-	transcriptionTimeout := durationEnv("TRANSCRIPTION_TIMEOUT", 8*time.Hour)
-	wordVTT := boolEnv("VTT_WORD_TIMESTAMPS", true)
-	absServer := firstEnv("ABS_SERVER", "AUDIOBOOKSHELF_URL")
-	absAPIKey := firstEnv("ABS_API_KEY", "AUDIOBOOKSHELF_API_KEY")
-	absLibraryRoots := config.SplitCommaList(os.Getenv("ABS_LIBRARY_ROOTS"))
-	absPathMappings, err := config.ParsePathMappings(os.Getenv("ABS_PATH_MAP"))
+	settings, err := config.Load(config.LoadOptions{Create: true})
 	if err != nil {
-		log.Fatalf("parse ABS_PATH_MAP: %v", err)
+		log.Fatalf("load configuration: %v", err)
+	}
+	cfg := settings.Values
+
+	transcriptionTimeout, err := time.ParseDuration(cfg.Server.TranscriptionTimeout)
+	if err != nil {
+		log.Fatalf("parse transcription timeout: %v", err)
 	}
 
 	var absClient *abs.Client
-	if absServer != "" {
-		absClient, err = abs.NewClient(absServer, absAPIKey)
+	if cfg.Audiobookshelf.Server != "" {
+		absClient, err = abs.NewClient(cfg.Audiobookshelf.Server, cfg.Audiobookshelf.APIKey)
 		if err != nil {
 			log.Fatalf("configure Audiobookshelf client: %v", err)
 		}
 	}
 
-	store, err := server.OpenStore(dataDir)
+	store, err := server.OpenStore(cfg.Server.DataDir)
 	if err != nil {
 		log.Fatalf("open job store: %v", err)
 	}
-	backends, err := server.NewBackends(backendURLs, model, apiKey)
+	backends, err := server.NewBackends(cfg.Transcription.Endpoints, cfg.Transcription.Model, cfg.Transcription.APIKey)
 	if err != nil {
 		log.Fatalf("configure transcription backends: %v", err)
 	}
-	manager := server.NewManager(store, backends, workers, transcriptionTimeout, wordVTT)
+	manager := server.NewManager(store, backends, cfg.Server.Workers, transcriptionTimeout, cfg.Transcription.VTTWordTimestamps)
 	manager.SetABSClient(absClient)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -72,24 +110,26 @@ func main() {
 	manager.Start(ctx)
 
 	api := server.NewServer(manager, backends, server.Config{
-		DefaultModel:       model,
-		UploadMaxBytes:     uploadMaxBytes,
+		DefaultModel:       cfg.Transcription.Model,
+		UploadMaxBytes:     cfg.Server.UploadMaxBytes,
 		AllowedExtensions:  []string{".mp3", ".m4a", ".m4b", ".wav", ".flac", ".ogg", ".opus", ".aac", ".wma", ".mp4"},
-		LemonadeConfigured: len(backendURLs) > 0,
+		LemonadeConfigured: len(cfg.Transcription.Endpoints) > 0,
 		ABSClient:          absClient,
-		ABSLibraryRoots:    absLibraryRoots,
-		ABSPathMappings:    absPathMappings,
+		ABSLibraryRoots:    cfg.Audiobookshelf.LibraryRoots,
+		ABSPathMappings:    cfg.Audiobookshelf.PathMappings,
+		Settings:           settings.Editor,
 	})
 	httpServer := &http.Server{
-		Addr:              listenAddr,
+		Addr:              cfg.Server.Listen,
 		Handler:           api.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("transcribe-server listening on %s", listenAddr)
-		log.Printf("whisper transcription backends: %v (model %s)", backendURLs, model)
+		log.Printf("VERSION %s | Starting transcribe-server commit=%s built=%s", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
+		log.Printf("transcribe-server listening on %s", cfg.Server.Listen)
+		log.Printf("whisper transcription backends: %v (model %s)", redactedEndpoints(cfg.Transcription.Endpoints), cfg.Transcription.Model)
 		errCh <- httpServer.ListenAndServe()
 	}()
 
@@ -108,52 +148,4 @@ func main() {
 		log.Printf("http shutdown: %v", err)
 	}
 	manager.Wait()
-}
-
-func firstEnv(keys ...string) string {
-	for _, key := range keys {
-		if value := os.Getenv(key); value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func env(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
-}
-
-func intEnv(key string, fallback int) int {
-	value, err := strconv.Atoi(os.Getenv(key))
-	if err != nil || value < 1 {
-		return fallback
-	}
-	return value
-}
-
-func int64Env(key string, fallback int64) int64 {
-	value, err := strconv.ParseInt(os.Getenv(key), 10, 64)
-	if err != nil || value < 1 {
-		return fallback
-	}
-	return value
-}
-
-func durationEnv(key string, fallback time.Duration) time.Duration {
-	value, err := time.ParseDuration(os.Getenv(key))
-	if err != nil || value <= 0 {
-		return fallback
-	}
-	return value
-}
-
-func boolEnv(key string, fallback bool) bool {
-	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-	if value == "" {
-		return fallback
-	}
-	return value == "1" || value == "true" || value == "yes" || value == "on"
 }
