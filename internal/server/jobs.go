@@ -1,0 +1,243 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type JobStatus string
+
+const (
+	StatusQueued   JobStatus = "queued"
+	StatusRunning  JobStatus = "running"
+	StatusComplete JobStatus = "complete"
+	StatusFailed   JobStatus = "failed"
+	StatusCanceled JobStatus = "canceled"
+)
+
+type AudioFile struct {
+	Name             string           `json:"name"`
+	Path             string           `json:"path"`
+	Size             int64            `json:"size"`
+	Status           JobStatus        `json:"status"`
+	Duration         float64          `json:"duration,omitempty"`
+	SegmentCount     int              `json:"segment_count,omitempty"`
+	Source           *AudioFileSource `json:"source,omitempty"`
+	PublishStatus    string           `json:"publish_status,omitempty"`
+	PublishedFormats []string         `json:"published_formats,omitempty"`
+	PublishError     string           `json:"publish_error,omitempty"`
+	PublishedAt      *time.Time       `json:"published_at,omitempty"`
+}
+
+// AudioFileSource describes a remote source that can be materialized into the
+// job input directory when direct library filesystem access is unavailable.
+type AudioFileSource struct {
+	Type       string `json:"type"`
+	ItemID     string `json:"item_id,omitempty"`
+	Ino        string `json:"ino,omitempty"`
+	ServerPath string `json:"server_path,omitempty"`
+	RelPath    string `json:"rel_path,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	MtimeMs    int64  `json:"mtime_ms,omitempty"`
+}
+
+// ABSJobSource links a transcription job back to an Audiobookshelf item.
+type ABSJobSource struct {
+	ItemID    string `json:"item_id"`
+	LibraryID string `json:"library_id"`
+	Title     string `json:"title,omitempty"`
+	Author    string `json:"author,omitempty"`
+}
+
+type Job struct {
+	ID                string        `json:"id"`
+	Name              string        `json:"name"`
+	Model             string        `json:"model"`
+	ABS               *ABSJobSource `json:"abs,omitempty"`
+	BackendID         string        `json:"backend_id,omitempty"`
+	BackendName       string        `json:"backend_name,omitempty"`
+	Status            JobStatus     `json:"status"`
+	Message           string        `json:"message,omitempty"`
+	Error             string        `json:"error,omitempty"`
+	CreatedAt         time.Time     `json:"created_at"`
+	StartedAt         *time.Time    `json:"started_at,omitempty"`
+	CompletedAt       *time.Time    `json:"completed_at,omitempty"`
+	Files             []AudioFile   `json:"files"`
+	CompletedFiles    int           `json:"completed_files"`
+	Duration          float64       `json:"duration,omitempty"`
+	SegmentCount      int           `json:"segment_count,omitempty"`
+	TranscriptPreview string        `json:"transcript_preview,omitempty"`
+}
+
+var ErrJobNotFound = errors.New("job not found")
+
+type Store struct {
+	mu   sync.RWMutex
+	dir  string
+	jobs map[string]*Job
+}
+
+func OpenStore(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	store := &Store{dir: dir, jobs: make(map[string]*Job)}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		jobPath := filepath.Join(dir, entry.Name(), "job.json")
+		data, err := os.ReadFile(jobPath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", jobPath, err)
+		}
+		var job Job
+		if err := json.Unmarshal(data, &job); err != nil {
+			return nil, fmt.Errorf("decode %s: %w", jobPath, err)
+		}
+		if job.ID != entry.Name() || !validJobID(job.ID) {
+			return nil, fmt.Errorf("job %s has mismatched or unsafe ID %q", entry.Name(), job.ID)
+		}
+		store.jobs[job.ID] = &job
+	}
+	return store, nil
+}
+
+func NewJobID() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func validJobID(id string) bool {
+	if id == "" || id == "." || id == ".." || filepath.Clean(id) != id {
+		return false
+	}
+	return !strings.ContainsAny(id, `/\\`)
+}
+
+func (s *Store) Dir() string {
+	return s.dir
+}
+
+func (s *Store) JobDir(id string) string {
+	return filepath.Join(s.dir, id)
+}
+
+func (s *Store) Add(job *Job) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !validJobID(job.ID) {
+		return fmt.Errorf("unsafe job ID %q", job.ID)
+	}
+	if _, exists := s.jobs[job.ID]; exists {
+		return fmt.Errorf("job %s already exists", job.ID)
+	}
+	copy := copyJob(job)
+	// Persist before publishing the job in memory. Otherwise a failed save can
+	// leave a phantom job that disappears after restart.
+	if err := saveJobLocked(s.JobDir(job.ID), &copy); err != nil {
+		return err
+	}
+	s.jobs[job.ID] = &copy
+	return nil
+}
+
+func (s *Store) Get(id string) (Job, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	job, ok := s.jobs[id]
+	if !ok {
+		return Job{}, ErrJobNotFound
+	}
+	return copyJob(job), nil
+}
+
+func (s *Store) List() []Job {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	jobs := make([]Job, 0, len(s.jobs))
+	for _, job := range s.jobs {
+		jobs = append(jobs, copyJob(job))
+	}
+	sort.Slice(jobs, func(i, j int) bool { return jobs[i].CreatedAt.Before(jobs[j].CreatedAt) })
+	return jobs
+}
+
+func (s *Store) Update(id string, mutate func(*Job)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job, ok := s.jobs[id]
+	if !ok {
+		return ErrJobNotFound
+	}
+	updated := copyJob(job)
+	mutate(&updated)
+	// Keep the in-memory copy unchanged when persistence fails. Several worker
+	// paths intentionally continue after an update error, and exposing a state
+	// that was never committed would make restart behavior impossible to reason
+	// about.
+	if err := saveJobLocked(s.JobDir(id), &updated); err != nil {
+		return err
+	}
+	s.jobs[id] = &updated
+	return nil
+}
+
+func saveJobLocked(dir string, job *Job) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(job, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, "job.json"), data, 0o644)
+}
+
+func copyJob(job *Job) Job {
+	copy := *job
+	if copy.StartedAt != nil {
+		startedAt := *copy.StartedAt
+		copy.StartedAt = &startedAt
+	}
+	if copy.CompletedAt != nil {
+		completedAt := *copy.CompletedAt
+		copy.CompletedAt = &completedAt
+	}
+	copy.Files = append([]AudioFile(nil), job.Files...)
+	for i := range copy.Files {
+		if copy.Files[i].Source != nil {
+			source := *copy.Files[i].Source
+			copy.Files[i].Source = &source
+		}
+		copy.Files[i].PublishedFormats = append([]string(nil), copy.Files[i].PublishedFormats...)
+		if copy.Files[i].PublishedAt != nil {
+			publishedAt := *copy.Files[i].PublishedAt
+			copy.Files[i].PublishedAt = &publishedAt
+		}
+	}
+	if copy.ABS != nil {
+		absSource := *copy.ABS
+		copy.ABS = &absSource
+	}
+	return copy
+}

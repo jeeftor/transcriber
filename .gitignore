@@ -1,0 +1,9 @@
+/transcribe-server
+/transcribe-bench
+/transcribe-inventory
+/data/
+/dist/
+*.test
+.env
+.env.*
+!.env.example

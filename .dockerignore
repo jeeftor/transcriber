@@ -1,0 +1,10 @@
+.git/
+transcribe-server
+data/
+dist/
+*.test
+transcribe-bench
+transcribe-inventory
+.env
+.env.*
+!.env.example

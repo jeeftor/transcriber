@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transcribe</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Transcribe</h1>
+      <p>Audiobook transcripts powered by Lemonade Whisper</p>
+    </div>
+    <div id="health" class="health unknown">checking Lemonade…</div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="card upload-card">
+        <div class="card-heading">
+          <h2>New transcript</h2>
+          <span class="eyebrow">Milestone 1</span>
+        </div>
+
+        <label class="field">
+          <span>Book name</span>
+          <input id="bookName" type="text" placeholder="Optional — inferred from first file">
+        </label>
+
+        <label class="field">
+          <span>Whisper model</span>
+          <input id="model" type="text" spellcheck="false">
+          <small class="hint">Use Whisper-Large-v3-Turbo for timestamped SRT/VTT; FLM currently returns text only.</small>
+        </label>
+
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <strong>Drop audio files here</strong>
+          <span>or click to browse</span>
+          <small>MP3, M4B, M4A, WAV, FLAC, OGG, OPUS, AAC, WMA, MP4</small>
+        </div>
+        <input id="fileInput" type="file" multiple hidden>
+
+        <div id="selectedFiles" class="selected-files empty">No files selected</div>
+        <button id="uploadButton" class="primary" disabled>Start transcription</button>
+        <div id="uploadStatus" class="upload-status"></div>
+      </section>
+
+
+      <section id="absCard" class="card hidden">
+        <div class="card-heading">
+          <h2>Audiobookshelf</h2>
+          <span class="eyebrow">library import</span>
+        </div>
+        <div id="absStatus" class="upload-status">checking Audiobookshelf…</div>
+        <label class="field">
+          <span>Library</span>
+          <select id="absLibraries"></select>
+        </label>
+        <label class="field">
+          <span>Search books</span>
+          <input id="absSearch" type="text" placeholder="Title, author, series…">
+        </label>
+        <button id="absSearchButton" class="primary">Find audiobooks</button>
+        <div id="absError" class="error hidden"></div>
+        <div id="absResults" class="abs-results empty">No Audiobookshelf results yet</div>
+        <div id="absItemDetail" class="abs-item-detail hidden"></div>
+        <button id="absTranscribe" class="primary hidden" disabled>Transcribe selected book</button>
+      </section>
+
+      <section class="card jobs-card">
+        <div class="card-heading">
+          <h2>Jobs</h2>
+          <button id="refreshButton" class="ghost" title="Refresh jobs">refresh</button>
+        </div>
+        <div id="jobsList" class="jobs-list empty">No transcription jobs yet</div>
+      </section>
+    </aside>
+
+    <section class="card detail-card">
+      <div id="emptyDetail" class="empty-detail">
+        <h2>Select a job</h2>
+        <p>Upload one or more audiobook files. The server queues the work, asks Lemonade for timestamped Whisper output, and produces merged book transcripts plus per-file VTT/SRT sidecars suitable for same-basename audio players.</p>
+      </div>
+
+      <div id="jobDetail" class="job-detail hidden">
+        <div class="detail-header">
+          <div>
+            <h2 id="detailTitle"></h2>
+            <p id="detailSubtitle"></p>
+          </div>
+          <span id="detailStatus" class="status"></span>
+        </div>
+
+        <div id="detailError" class="error hidden"></div>
+        <div id="detailProgress" class="progress-line"></div>
+        <div class="job-actions">
+          <button id="cancelJob" class="ghost hidden">cancel transcription</button>
+          <button id="retryJob" class="ghost hidden">retry transcription</button>
+          <button id="publishJob" class="ghost hidden">publish sidecars</button>
+          <label id="publishOverwriteLabel" class="publish-overwrite hidden"><input id="publishOverwrite" type="checkbox"> overwrite existing</label>
+        </div>
+        <div id="publishStatus" class="upload-status"></div>
+
+        <div class="stats-grid">
+          <div><span>Duration</span><strong id="statDuration">—</strong></div>
+          <div><span>Segments</span><strong id="statSegments">—</strong></div>
+          <div><span>Files</span><strong id="statFiles">—</strong></div>
+          <div><span>Model</span><strong id="statModel">—</strong></div>
+          <div><span>Backend</span><strong id="statBackend">—</strong></div>
+        </div>
+
+        <div id="downloads" class="downloads hidden">
+          <a id="downloadTxt" href="#">TXT</a>
+          <a id="downloadJson" href="#">JSON</a>
+          <a id="downloadSrt" href="#">SRT</a>
+          <a id="downloadVtt" href="#">VTT</a>
+          <button id="copyText" class="ghost">copy text</button>
+          <p class="hint download-help">Merged downloads use whole-book timestamps. Per-file VTT/SRT links below use file-relative timestamps and the original audio basename.</p>
+        </div>
+
+        <h3>Input files &amp; sidecars</h3>
+        <div id="filesList" class="files-list"></div>
+
+        <div id="playbackPanel" class="playback-panel hidden">
+          <div class="playback-heading">
+            <div>
+              <h3>Transcript playback test</h3>
+              <p id="playbackFileName" class="hint"></p>
+            </div>
+            <label class="follow-playback"><input id="followPlayback" type="checkbox" checked> follow playback</label>
+          </div>
+          <audio id="audioPlayer" controls preload="metadata"></audio>
+          <p class="hint">Play the original audio while the current transcript segment is highlighted. Click a transcript line to seek.</p>
+        </div>
+
+        <h3>Transcript</h3>
+        <div id="transcriptState" class="transcript-state">Transcript will appear here when complete.</div>
+        <div id="segments" class="segments"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
