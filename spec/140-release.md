@@ -29,7 +29,7 @@ The canonical image name shall be:
 ghcr.io/jeeftor/transcribe
 ```
 
-Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The initial public release is planned as `v0.1.0`.
+Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The initial published release is `v0.1.1`; `v0.1.0` was a private pipeline-validation tag and does not carry a published image.
 
 Release images shall:
 
