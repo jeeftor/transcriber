@@ -1,6 +1,6 @@
 # Public CI and Release Specification
 
-Status: implemented initial release engineering; first public repository/image publication pending  
+Status: implemented initial release engineering; public repository and `v0.1.1` multi-architecture image publication verified; GHCR package visibility and private deployment validation pending  
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
