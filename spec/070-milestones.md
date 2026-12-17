@@ -153,7 +153,7 @@ Chunking shall not start until the overlap/merge semantics in [020-transcription
 
 ## Milestone 9 — public release engineering
 
-Status: partial — release specification, version metadata, scratch image, license bundling, hygiene scanning, CI, tag-driven GHCR publishing, and Transcriber renaming are implemented; first public Transcriber repository/image publication, public package visibility, and pinned private-deployment adoption remain pending
+Status: implemented — release engineering, public repository publication, `v0.2.0` multi-architecture GHCR publication, anonymous image pull verification, and pinned private-deployment adoption are complete
 
 Scope:
 
