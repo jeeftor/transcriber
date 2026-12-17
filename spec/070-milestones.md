@@ -69,7 +69,7 @@ Scope:
 
 ## Milestone 4 — Audiobookshelf item import and AudioBooth sidecar publishing
 
-Status: implemented with fake-ABS coverage; live browse/import/transcription validated, live sidecar-publish validation pending
+Status: implemented and live-validated for a small multi-file item; AudioBooth client playback validation pending
 
 Implemented scope:
 
@@ -85,14 +85,14 @@ Implemented scope:
 
 Remaining specified follow-on work:
 
-- live Audiobookshelf validation that published sidecars appear in `libraryFiles` after scan and satisfy AudioBooth naming expectations
+- verify playback inside an AudioBooth client build that supports transcript sidecars
 - optional real-ABS Docker harness
 
 Acceptance criteria:
 
 - fake ABS tests pass — done
-- sidecars appear in Audiobookshelf `libraryFiles` after scan in harness/live validation — pending live validation
-- AudioBooth naming expectations are satisfied — implemented per spec; pending live validation
+- sidecars appear in Audiobookshelf `libraryFiles` after scan in live validation — done
+- AudioBooth naming expectations are satisfied — exact-basename file-relative sidecars verified in live ABS `libraryFiles`; client playback pending
 - absolute local paths are not exposed through public API responses — done
 
 ## Milestone 5 — inventory and nightly automation

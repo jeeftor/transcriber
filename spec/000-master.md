@@ -66,7 +66,7 @@ As of 2026-12-17 the repository contains working Milestone 1, 2, and 4 implement
 - `.env` file loading with real-environment precedence and `WHISPER_*` configuration names (legacy `LEMONADE_*` aliases retained)
 - Audiobookshelf library browse/search, item detail, and asynchronous item transcription import with direct mounted-library reads plus API-download fallback
 - Source size/mtime fingerprint verification before and after direct-library transcription so changed audio cannot silently produce a publishable mismatched transcript
-- User-triggered exact-basename `.vtt`/`.srt` sidecar publishing with atomic writes, overwrite control, path validation under configured library roots, and post-publish item scan
+- User-triggered exact-basename `.vtt`/`.srt` sidecar publishing with atomic writes, overwrite control, path validation under configured library roots, and post-publish item scan; live-validated on a small multi-file Audiobookshelf item
 - Browser playback verification: range-enabled per-file audio streaming, clickable transcript seeking, and active segment highlighting
 - Docker image build
 - Read-only `transcribe-inventory` CLI for Audiobookshelf sidecar coverage reports
