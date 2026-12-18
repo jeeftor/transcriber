@@ -82,6 +82,11 @@ var (
 // intervals at or below noise floor -45 dB lasting at least 0.5 seconds.
 // Returned timestamps are absolute positions in the source file. A silence
 // still open at the window's end is closed at the window end.
+//
+// Note: input seeking in long MP3s requires decoding forward, so scanning a
+// small window deep into a long file costs nearly as much as scanning
+// everything before it. Callers processing long files should scan the whole
+// file once (start=0, end=duration) and filter the intervals in memory.
 func (t *Tools) DetectSilences(ctx context.Context, path string, start, end float64) ([]Silence, error) {
 	if end <= start {
 		return nil, fmt.Errorf("invalid silence scan window %.3f..%.3f", start, end)

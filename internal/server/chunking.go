@@ -99,14 +99,22 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 		appendJobEvent(j, "chunk-scan", fmt.Sprintf("scanning %s of audio for silence boundaries", formatSeconds(duration)), fileIndex+1, audioFile.Name)
 	})
 	scanStarted := time.Now()
-	detector := func(detectCtx context.Context, start, end float64) ([]chunk.Interval, error) {
-		silences, err := tools.DetectSilences(detectCtx, audioFile.Path, start, end)
-		if err != nil {
-			return nil, err
-		}
-		intervals := make([]chunk.Interval, 0, len(silences))
-		for _, silence := range silences {
-			intervals = append(intervals, chunk.Interval{Start: silence.Start, End: silence.End})
+
+	// Scan the entire file exactly once. Input seeking in long MP3s decodes
+	// forward from the file start, so per-boundary window scans cost more the
+	// later they land; a single sequential decode pass over the whole file is
+	// dramatically cheaper (a 26-hour book scans in about a minute). The
+	// planner's per-window detector then just filters the cached intervals.
+	fullSilences, err := tools.DetectSilences(ctx, audioFile.Path, 0, duration)
+	if err != nil {
+		return transcribe.Transcript{}, nil, fmt.Errorf("scan silence: %w", err)
+	}
+	detector := func(_ context.Context, start, end float64) ([]chunk.Interval, error) {
+		intervals := make([]chunk.Interval, 0)
+		for _, silence := range fullSilences {
+			if silence.End > start && silence.Start < end {
+				intervals = append(intervals, chunk.Interval{Start: silence.Start, End: silence.End})
+			}
 		}
 		return intervals, nil
 	}
