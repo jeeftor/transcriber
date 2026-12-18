@@ -110,8 +110,12 @@ func (m *Manager) AllocateJob() (string, string, error) {
 	return id, dir, nil
 }
 
-const maxJobEvents = 200
-
+// appendJobEvent appends to the job's durable activity timeline. Events are
+// append-only and untrimmed: the SQLite events table stores them as rows, so
+// the historical JSON-document rewrite cost that originally motivated a
+// 200-event cap no longer exists, and trimming would corrupt the append-only
+// sequence positions the store relies on. Even a multi-day book chunked at
+// 20-minute intervals produces only a few hundred small events.
 func appendJobEvent(job *Job, stage, message string, fileIndex int, fileName string) {
 	job.Events = append(job.Events, JobEvent{
 		Time:      time.Now(),
@@ -120,10 +124,6 @@ func appendJobEvent(job *Job, stage, message string, fileIndex int, fileName str
 		FileIndex: fileIndex,
 		FileName:  fileName,
 	})
-	if len(job.Events) > maxJobEvents {
-		copy(job.Events, job.Events[len(job.Events)-maxJobEvents:])
-		job.Events = job.Events[:maxJobEvents]
-	}
 }
 
 func (m *Manager) addJobEvent(id, stage, message string, fileIndex int, fileName string) {

@@ -119,6 +119,27 @@ Acceptance criteria:
 - behavior without ffmpeg degrades gracefully to whole-file transcription
 - the published container image contains ffmpeg/ffprobe
 
+## Milestone 4.7 — SQLite job/event persistence
+
+Status: implemented
+
+Scope:
+
+- replace per-job whole-document JSON rewrites with an embedded SQLite database (`DATA_DIR/transcriber.db`, pure-Go driver, no cgo) for job metadata and an append-only event log
+- one-time startup migration importing existing `job.json` directories without touching audio/chunk/transcript artifact files
+- indexed columns for the queries automation needs: status, creation time, ABS item id
+- preserve the existing Store API surface and job JSON wire format so the API/UI are unchanged
+
+Non-goals: audio files, extracted chunks, and transcript artifacts remain plain files on disk — the database references them but never contains them. Automation/nightly-scheduler state tables land with Milestone 5 proper.
+
+Acceptance criteria:
+
+- existing job store tests pass unchanged against the SQLite backend
+- migration test proves pre-existing JSON jobs import with events intact
+- event writes are append-only rows rather than full-document rewrites
+- restart recovery (requeue queued/running jobs) works identically
+- `make test`, `go vet`, hygiene scan pass
+
 ## Milestone 5 — inventory and nightly automation
 
 Status: partial — manual read-only inventory scanning is implemented by `transcriber-inventory`; server-side inventory state, scheduling, and automatic publishing are not

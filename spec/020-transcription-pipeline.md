@@ -43,7 +43,9 @@ TXT, SRT, and VTT shall be rendered from authoritative JSON transcripts. SRT and
 
 ### TP-5: Persistence and restart recovery — implemented
 
-Job metadata, original audio, raw per-part backend responses, and output artifacts shall be stored under the job's directory in `DATA_DIR`. Jobs that were queued or running during server shutdown shall be requeued on startup and processed from the beginning.
+Job metadata and the operator activity timeline shall be stored in an embedded SQLite database at `DATA_DIR/transcriber.db` (pure-Go driver, single-process WAL mode). The events table is append-only and keyed by sequence position; job rows store the event-free job document. Indexed columns support status/creation/ABS-item queries needed by automation.
+
+Original audio, raw per-part/per-chunk backend responses, chunk manifests, and output artifacts shall remain plain files under the job's directory in `DATA_DIR` — the database references but never contains them. Jobs that were queued or running during server shutdown shall be requeued on startup and processed from the beginning, reusing durable chunk artifacts when plan fingerprints match. Legacy per-job `job.json` files are imported once into the database at startup and left in place.
 
 ### TP-6: Cancellation and retry — implemented
 
@@ -84,8 +86,9 @@ A configurable timeout shall apply per audio file. Default: 8 hours. Timeout beh
 
 ```text
 DATA_DIR/
+  transcriber.db          # job metadata + append-only event log (SQLite, WAL)
   <job-id>/
-    job.json
+    job.json              # legacy pre-SQLite layout, imported once and left in place
     input/
       0001-<original-name>
       0002-<original-name>

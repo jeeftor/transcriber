@@ -2,8 +2,8 @@ package server
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -94,40 +94,31 @@ var ErrJobNotFound = errors.New("job not found")
 type Store struct {
 	mu   sync.RWMutex
 	dir  string
+	db   *sql.DB
 	jobs map[string]*Job
 }
 
+// OpenStore opens the SQLite-backed job store in dir. Legacy per-job
+// job.json files are imported once into the database; audio, chunk, and
+// transcript artifact files are never moved or modified.
 func OpenStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	store := &Store{dir: dir, jobs: make(map[string]*Job)}
-	entries, err := os.ReadDir(dir)
+	db, err := openStoreDB(dir)
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		jobPath := filepath.Join(dir, entry.Name(), "job.json")
-		data, err := os.ReadFile(jobPath)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", jobPath, err)
-		}
-		var job Job
-		if err := json.Unmarshal(data, &job); err != nil {
-			return nil, fmt.Errorf("decode %s: %w", jobPath, err)
-		}
-		if job.ID != entry.Name() || !validJobID(job.ID) {
-			return nil, fmt.Errorf("job %s has mismatched or unsafe ID %q", entry.Name(), job.ID)
-		}
-		store.jobs[job.ID] = &job
+	if _, err := migrateLegacyJSON(db, dir); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate legacy job store: %w", err)
 	}
-	return store, nil
+	jobs, err := loadJobsSQL(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{dir: dir, db: db, jobs: jobs}, nil
 }
 
 func NewJobID() (string, error) {
@@ -165,7 +156,7 @@ func (s *Store) Add(job *Job) error {
 	copy := copyJob(job)
 	// Persist before publishing the job in memory. Otherwise a failed save can
 	// leave a phantom job that disappears after restart.
-	if err := saveJobLocked(s.JobDir(job.ID), &copy); err != nil {
+	if err := insertJobSQL(s.db, &copy); err != nil {
 		return err
 	}
 	s.jobs[job.ID] = &copy
@@ -200,28 +191,18 @@ func (s *Store) Update(id string, mutate func(*Job)) error {
 	if !ok {
 		return ErrJobNotFound
 	}
+	eventsBefore := len(job.Events)
 	updated := copyJob(job)
 	mutate(&updated)
 	// Keep the in-memory copy unchanged when persistence fails. Several worker
 	// paths intentionally continue after an update error, and exposing a state
 	// that was never committed would make restart behavior impossible to reason
 	// about.
-	if err := saveJobLocked(s.JobDir(id), &updated); err != nil {
+	if err := updateJobSQL(s.db, &updated, eventsBefore); err != nil {
 		return err
 	}
 	s.jobs[id] = &updated
 	return nil
-}
-
-func saveJobLocked(dir string, job *Job) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(job, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(filepath.Join(dir, "job.json"), data, 0o644)
 }
 
 func copyJob(job *Job) Job {

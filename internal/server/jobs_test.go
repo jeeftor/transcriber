@@ -73,8 +73,10 @@ func TestStoreAddFailureDoesNotExposePhantomJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "blocked"), []byte("not a directory"), 0o644); err != nil {
-		t.Fatalf("create blocker: %v", err)
+	// Closing the database makes every subsequent persistence operation fail,
+	// exercising the phantom-job invariant against the SQLite backend.
+	if err := store.db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
 	}
 	err = store.Add(&Job{ID: "blocked", Name: "blocked", Status: StatusQueued, CreatedAt: time.Now()})
 	if err == nil {
@@ -95,12 +97,10 @@ func TestStoreUpdateFailureLeavesMemoryAtPersistedState(t *testing.T) {
 	if err := store.Add(job); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	jobDir := store.JobDir(job.ID)
-	if err := os.RemoveAll(jobDir); err != nil {
-		t.Fatalf("remove job dir: %v", err)
-	}
-	if err := os.WriteFile(jobDir, []byte("not a directory"), 0o644); err != nil {
-		t.Fatalf("replace job dir with file: %v", err)
+	// Closing the database after the add makes the next persistence operation
+	// fail without touching the in-memory working copy.
+	if err := store.db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
 	}
 	if err := store.Update(job.ID, func(j *Job) { j.Status = StatusFailed }); err == nil {
 		t.Fatal("Update unexpectedly succeeded")

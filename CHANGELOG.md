@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Replace per-job whole-document JSON rewrites with an embedded SQLite store (`DATA_DIR/transcriber.db`, pure-Go driver, WAL mode). Job metadata and an append-only event log are now database rows; audio/chunk/transcript artifacts remain plain files.
+- One-time automatic migration imports existing `job.json` jobs with events intact at startup; legacy files are left in place.
+- The activity timeline is no longer capped at 200 events — long chunked books keep their full chunk history.
+- Indexed status/creation/ABS-item columns prepare for inventory and nightly-automation queries.
+
 ## 0.3.0
 
 - Add silence-aware long-file chunking: files longer than `chunk_min_file_duration` (default 45m) are split at detected silence midpoints into ~20-minute chunks and transcribed piecewise, so multi-day books survive backend per-request timeouts, show steady per-chunk progress, and resume completed chunks after retry or restart.

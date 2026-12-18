@@ -239,15 +239,11 @@ func TestPublishReportsStatePersistenceFailureWithoutExposingPaths(t *testing.T)
 			t.Fatalf("write artifact: %v", err)
 		}
 	}
-	// Make the next job.json persistence operation fail while leaving the
-	// transcript artifacts readable. Renaming a regular temporary file over a
-	// directory is invalid, which exercises the publish-state error path.
-	jobJSON := filepath.Join(jobDir, "job.json")
-	if err := os.Remove(jobJSON); err != nil {
-		t.Fatalf("remove job.json: %v", err)
-	}
-	if err := os.Mkdir(jobJSON, 0o755); err != nil {
-		t.Fatalf("replace job.json with directory: %v", err)
+	// Make the next job persistence operation fail while leaving the
+	// transcript artifacts readable. Closing the store database exercises the
+	// publish-state error path against the SQLite backend.
+	if err := store.db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
 	}
 
 	api := httptest.NewServer(NewServer(manager, nil, Config{
