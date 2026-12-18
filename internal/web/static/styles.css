@@ -387,6 +387,14 @@ button.segment.active time { color: var(--good); }
   line-height: 1.45;
 }
 .abs-item-detail strong { color: var(--text); }
+.abs-book-heading { display: flex; align-items: flex-start; gap: 12px; }
+.abs-book-cover {
+  flex: 0 0 auto;
+  width: 72px;
+  max-height: 108px;
+  object-fit: contain;
+  border-radius: 6px;
+}
 
 
 .settings-fields { display: grid; gap: .8rem; max-height: 34rem; overflow: auto; padding-right: .2rem; }
