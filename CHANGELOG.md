@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Fixed gofmt formatting regressions that blocked the v0.8.0–v0.10.0 release pipelines; `make test` now enforces formatting locally so CI cannot catch what local verification misses.
+
 ## 0.10.0
 
 - Opt-in artifact retention (`retention.input_keep_days`, `retention.chunk_keep_days`): hourly janitor removes transient input copies and extracted chunk WAVs for terminal-state jobs older than the configured windows. Transcripts, corrections, chapters, events, and job metadata are never eligible for deletion; zero values disable cleanup entirely. Essential for unattended automation, which otherwise accumulates gigabytes of chunk audio per long book.

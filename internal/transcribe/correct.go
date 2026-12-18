@@ -224,10 +224,10 @@ func correctToken(word string, index *correctionIndex, bookWords map[string]bool
 
 // correctionIndex indexes single-word anchors for fast token lookup.
 type correctionIndex struct {
-	exact                  map[string]string
-	exactLowerCount        map[string]int
-	exactCapitalizedCount  map[string]int
-	byLength               map[int][]correctionAnchor
+	exact                 map[string]string
+	exactLowerCount       map[string]int
+	exactCapitalizedCount map[string]int
+	byLength              map[int][]correctionAnchor
 }
 
 func buildCorrectionIndex(anchors []correctionAnchor) *correctionIndex {

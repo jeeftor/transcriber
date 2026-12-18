@@ -14,13 +14,13 @@ import (
 
 // correctionArtifact is the durable corrections.json record.
 type correctionArtifact struct {
-	EbookItemID string                   `json:"ebook_item_id"`
-	EbookTitle  string                   `json:"ebook_title,omitempty"`
-	EbookPath   string                   `json:"-"`
-	Terms       int                      `json:"vocabulary_terms"`
-	Corrections []transcribe.Correction  `json:"corrections"`
-	TotalFixed  int                      `json:"total_replacements"`
-	CorrectedAt time.Time                `json:"corrected_at"`
+	EbookItemID string                  `json:"ebook_item_id"`
+	EbookTitle  string                  `json:"ebook_title,omitempty"`
+	EbookPath   string                  `json:"-"`
+	Terms       int                     `json:"vocabulary_terms"`
+	Corrections []transcribe.Correction `json:"corrections"`
+	TotalFixed  int                     `json:"total_replacements"`
+	CorrectedAt time.Time               `json:"corrected_at"`
 }
 
 // applyEbookCorrection runs the conservative vocabulary-correction pass for

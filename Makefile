@@ -18,6 +18,7 @@ inventory-build:
 	CGO_ENABLED=0 go build -o transcriber-inventory ./cmd/transcriber-inventory
 
 test:
+	@test -z "$$(gofmt -l cmd internal)" || { echo "gofmt needed:"; gofmt -l cmd internal; exit 1; }
 	go test ./...
 
 fmt:

@@ -2,12 +2,12 @@ package server
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeeftor/transcriber/internal/chunk"

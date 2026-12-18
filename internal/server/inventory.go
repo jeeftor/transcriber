@@ -1,12 +1,12 @@
 package server
 
 import (
-	"path/filepath"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -18,25 +18,25 @@ import (
 
 // InventoryItem is the stored coverage record for one Audiobookshelf item.
 type InventoryItem struct {
-	ItemID        string    `json:"item_id"`
-	LibraryID     string    `json:"library_id"`
-	LibraryName   string    `json:"library_name,omitempty"`
-	Title         string    `json:"title"`
-	Author        string    `json:"author,omitempty"`
-	Duration      float64   `json:"duration"`
-	AudioFiles    int       `json:"audio_files"`
-	CompleteFiles int       `json:"complete_files"`
-	MissingVTT    int       `json:"missing_vtt"`
-	MissingSRT    int       `json:"missing_srt"`
-	HasEbook      bool      `json:"has_ebook"`
-	Fingerprint   string    `json:"-"`
-	Coverage      string    `json:"coverage"` // missing, partial, complete, unsupported
-	AutoAttempts  int       `json:"auto_attempts"`
+	ItemID        string     `json:"item_id"`
+	LibraryID     string     `json:"library_id"`
+	LibraryName   string     `json:"library_name,omitempty"`
+	Title         string     `json:"title"`
+	Author        string     `json:"author,omitempty"`
+	Duration      float64    `json:"duration"`
+	AudioFiles    int        `json:"audio_files"`
+	CompleteFiles int        `json:"complete_files"`
+	MissingVTT    int        `json:"missing_vtt"`
+	MissingSRT    int        `json:"missing_srt"`
+	HasEbook      bool       `json:"has_ebook"`
+	Fingerprint   string     `json:"-"`
+	Coverage      string     `json:"coverage"` // missing, partial, complete, unsupported
+	AutoAttempts  int        `json:"auto_attempts"`
 	LastFailure   *time.Time `json:"last_failure,omitempty"`
-	FailureReason string    `json:"failure_reason,omitempty"`
-	Excluded      bool      `json:"excluded"`
-	ActiveJobID   string    `json:"active_job_id,omitempty"`
-	LastScan      time.Time `json:"last_scan"`
+	FailureReason string     `json:"failure_reason,omitempty"`
+	Excluded      bool       `json:"excluded"`
+	ActiveJobID   string     `json:"active_job_id,omitempty"`
+	LastScan      time.Time  `json:"last_scan"`
 	// Pairing is annotated at API time rather than scan time.
 	PairedEbookID    string  `json:"paired_ebook_id,omitempty"`
 	PairedEbookTitle string  `json:"paired_ebook_title,omitempty"`
@@ -348,14 +348,14 @@ func scanInventoryRows(rows *sql.Rows) ([]InventoryItem, error) {
 
 // InventorySummary aggregates coverage counts for the UI dashboard.
 type InventorySummary struct {
-	TotalItems     int `json:"total_items"`
-	Complete       int `json:"complete"`
-	Partial        int `json:"partial"`
-	Missing        int `json:"missing"`
-	Unsupported    int `json:"unsupported"`
-	CompleteFiles  int `json:"complete_files"`
-	TotalFiles     int `json:"total_files"`
-	ActiveJobs     int `json:"active_jobs"`
+	TotalItems    int `json:"total_items"`
+	Complete      int `json:"complete"`
+	Partial       int `json:"partial"`
+	Missing       int `json:"missing"`
+	Unsupported   int `json:"unsupported"`
+	CompleteFiles int `json:"complete_files"`
+	TotalFiles    int `json:"total_files"`
+	ActiveJobs    int `json:"active_jobs"`
 }
 
 func (s *Store) InventorySummary() (InventorySummary, error) {
@@ -452,4 +452,3 @@ func (s *Store) ActiveJobForItem(itemID string) string {
 	}
 	return ""
 }
-

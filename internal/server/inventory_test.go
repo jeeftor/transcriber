@@ -130,11 +130,11 @@ func TestAutomationCandidatesRespectBackoff(t *testing.T) {
 	}
 	recent := now.Add(-time.Hour)
 	old := now.Add(-48 * time.Hour)
-	insert("fresh", 0, nil, false)          // eligible
-	insert("exhausted", 3, &old, false)     // exhausted attempts
+	insert("fresh", 0, nil, false)            // eligible
+	insert("exhausted", 3, &old, false)       // exhausted attempts
 	insert("cooling-down", 1, &recent, false) // within cooldown
-	insert("cooled-off", 1, &old, false)    // eligible again
-	insert("excluded", 0, nil, true)        // excluded
+	insert("cooled-off", 1, &old, false)      // eligible again
+	insert("excluded", 0, nil, true)          // excluded
 	candidates, err := store.AutomationCandidates(3, 24*time.Hour, 10)
 	if err != nil {
 		t.Fatal(err)

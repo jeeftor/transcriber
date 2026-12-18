@@ -90,8 +90,8 @@ type Job struct {
 	// Automation marks jobs created by the nightly automation loop rather
 	// than by a human. AutomationProcessed records that the scheduler has
 	// already applied terminal-state aftermath (backoff, auto-publish).
-	Automation          bool `json:"automation,omitempty"`
-	AutomationProcessed bool `json:"automation_processed,omitempty"`
+	Automation          bool   `json:"automation,omitempty"`
+	AutomationProcessed bool   `json:"automation_processed,omitempty"`
 	ChapterCount        int    `json:"chapter_count,omitempty"`
 	ChapterSource       string `json:"chapter_source,omitempty"`
 	CorrectionCount     int    `json:"correction_count,omitempty"`

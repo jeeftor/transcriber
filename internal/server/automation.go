@@ -124,7 +124,6 @@ func (s *Scheduler) maybeRescan(ctx context.Context, store *Store) {
 	}
 }
 
-
 // automationJobsStartedSince counts automation-created jobs in the rolling
 // window using the indexed created_at column. The automation flag lives in the
 // JSON document, extracted with SQLite's built-in JSON1 extension.

@@ -1,21 +1,21 @@
 package server
 
 import (
-	"time"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // inventoryResponse is the API payload for the coverage browser.
 type inventoryResponse struct {
-	Summary  InventorySummary `json:"summary"`
-	Items    []InventoryItem  `json:"items"`
-	Scanning bool             `json:"scanning"`
-	LastScan string           `json:"last_scan,omitempty"`
-	LastError string          `json:"last_error,omitempty"`
+	Summary   InventorySummary `json:"summary"`
+	Items     []InventoryItem  `json:"items"`
+	Scanning  bool             `json:"scanning"`
+	LastScan  string           `json:"last_scan,omitempty"`
+	LastError string           `json:"last_error,omitempty"`
 }
 
 func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
