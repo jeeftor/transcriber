@@ -652,6 +652,11 @@ button.segment.active time { color: var(--good); }
   flex-direction: column;
   gap: 10px;
 }
+.modal-wide {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+}
 .modal input[type="text"] {
   width: 100%;
   background: #10151f;

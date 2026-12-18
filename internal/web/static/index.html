@@ -28,7 +28,7 @@
       <button id="workflowAudiobookshelf" type="button" role="tab" aria-selected="false" data-workflow="audiobookshelf">Audiobookshelf</button>
       <button id="workflowLibrary" type="button" role="tab" aria-selected="false" data-workflow="library">Library coverage</button>
     </div>
-    <button id="settingsToggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="settingsCard">Settings</button>
+    <button id="settingsToggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="settingsModal">Settings</button>
   </nav>
 
   <main class="layout">
@@ -115,21 +115,6 @@
         <div id="inventoryBatchStatus" class="upload-status"></div>
       </section>
 
-      <section id="settingsCard" class="card settings-card hidden">
-        <div class="card-heading">
-          <h2>Settings</h2>
-          <span class="eyebrow">restart applies</span>
-        </div>
-        <p class="hint">Environment overrides win and are locked here. YAML changes are saved for the next server restart. Secret values are never shown.</p>
-        <div id="settingsStatus" class="upload-status">loading settings…</div>
-        <form id="settingsForm" autocomplete="off">
-          <div id="settingsFields" class="settings-fields empty">Settings unavailable</div>
-          <div class="settings-actions">
-            <button id="settingsSave" type="button" class="primary" disabled>Save changes</button>
-            <button id="settingsDiscard" type="button" class="ghost" disabled>Discard edits</button>
-          </div>
-        </form>
-      </section>
 
       <section class="card jobs-card">
         <div class="card-heading">
@@ -274,6 +259,24 @@
             <button id="pairClear" class="ghost hidden" type="button">clear manual pairing</button>
           </div>
           <div id="pairResults" class="pair-results"></div>
+        </div>
+      </div>
+
+      <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-labelledby="settingsModalTitle">
+        <div class="modal modal-wide">
+          <div class="section-heading">
+            <h3 id="settingsModalTitle">Settings <span class="eyebrow">restart applies</span></h3>
+            <button id="settingsClose" class="ghost" type="button">close</button>
+          </div>
+          <p class="hint">Environment overrides win and are locked here. YAML changes are saved for the next server restart. Secret values are never shown.</p>
+          <div id="settingsStatus" class="upload-status">loading settings…</div>
+          <form id="settingsForm" autocomplete="off">
+            <div id="settingsFields" class="settings-fields empty">Settings unavailable</div>
+            <div class="settings-actions">
+              <button id="settingsSave" type="button" class="primary" disabled>Save changes</button>
+              <button id="settingsDiscard" type="button" class="ghost" disabled>Discard edits</button>
+            </div>
+          </form>
         </div>
       </div>
 

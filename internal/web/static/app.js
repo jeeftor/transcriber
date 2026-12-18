@@ -59,7 +59,8 @@ const el = {
   inventoryEmpty: document.getElementById('inventoryEmpty'),
   settingsToggle: document.getElementById('settingsToggle'),
   uploadCard: document.getElementById('uploadCard'),
-  settingsCard: document.getElementById('settingsCard'),
+  settingsModal: document.getElementById('settingsModal'),
+  settingsClose: document.getElementById('settingsClose'),
   bookName: document.getElementById('bookName'),
   model: document.getElementById('model'),
   dropzone: document.getElementById('dropzone'),
@@ -870,10 +871,9 @@ async function batchTranscribeSelected() {
 }
 
 function setSettingsOpen(open) {
-  el.settingsCard.classList.toggle('hidden', !open);
+  el.settingsModal.classList.toggle('hidden', !open);
   el.settingsToggle.setAttribute('aria-expanded', String(open));
   el.settingsToggle.classList.toggle('selected', open);
-  localStorage.setItem('transcriber.settingsOpen', String(open));
   if (open && !state.settings.view) loadSettings();
 }
 
@@ -1613,8 +1613,14 @@ function wireEvents() {
   el.pairModal.addEventListener('click', (event) => { if (event.target === el.pairModal) closePairPicker(); });
   el.pairSearch.addEventListener('input', renderPairResults);
   el.pairClear.addEventListener('click', clearPair);
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !el.pairModal.classList.contains('hidden')) closePairPicker(); });
-  el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!el.pairModal.classList.contains('hidden')) closePairPicker();
+    if (!el.settingsModal.classList.contains('hidden')) setSettingsOpen(false);
+  });
+  el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsModal.classList.contains('hidden')));
+  el.settingsClose.addEventListener('click', () => setSettingsOpen(false));
+  el.settingsModal.addEventListener('click', (event) => { if (event.target === el.settingsModal) setSettingsOpen(false); });
   el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
   window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));
   el.dropzone.addEventListener('click', () => el.fileInput.click());
@@ -1730,7 +1736,6 @@ function wireEvents() {
 async function boot() {
   wireEvents();
   setWorkflow(workflowFromLocation(), false);
-  setSettingsOpen(localStorage.getItem('transcriber.settingsOpen') === 'true');
   renderSelectedFiles();
   try {
     await loadConfig();
