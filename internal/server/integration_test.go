@@ -122,7 +122,7 @@ func TestEndToEndArtifactsAndPerFileDownloads(t *testing.T) {
 	if !strings.Contains(mergedVTT, "00:00:11.000 --> 00:00:13.000") {
 		t.Fatalf("merged VTT lacks cumulative second-file cue:\n%s", mergedVTT)
 	}
-	if !strings.Contains(mergedVTT, "<00:00:11.000>") {
+	if !strings.Contains(mergedVTT, "<00:00:11.600>") {
 		t.Fatalf("merged VTT lacks word-level inline timestamps:\n%s", mergedVTT)
 	}
 
@@ -158,7 +158,7 @@ func TestEndToEndArtifactsAndPerFileDownloads(t *testing.T) {
 	body := make([]byte, 4096)
 	n, _ := resp.Body.Read(body)
 	downloaded := string(body[:n])
-	if !strings.Contains(downloaded, ">second") || !strings.Contains(downloaded, ">file") {
+	if !strings.Contains(downloaded, "second <00:00:01.600>file") {
 		t.Fatalf("download body did not contain second transcript words: %q", downloaded)
 	}
 }

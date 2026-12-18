@@ -81,6 +81,8 @@ func (s *Scanner) recordEbook(library abs.Library, item *abs.LibraryItem, format
 // collapsed. Unicode letters are preserved.
 var nonAlphanumeric = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 
+const minimumEbookMatchConfidence = 0.75
+
 func normalizedTitle(title string) string {
 	title = strings.ToLower(title)
 	// Drop bracketed annotations: [B09W38M1DR], (Unabridged), {series}.
@@ -186,7 +188,7 @@ func (s *Scanner) Repair() error {
 	}
 	audioRows.Close()
 
-	ebookRows, err := s.db.Query(`SELECT item_id, title, author FROM ebook_items`)
+	ebookRows, err := s.db.Query(`SELECT item_id, title, author FROM ebook_items WHERE lower(format)='epub'`)
 	if err != nil {
 		return err
 	}
@@ -205,12 +207,6 @@ func (s *Scanner) Repair() error {
 	ebookRows.Close()
 
 	for _, audio := range audios {
-		// Never overwrite a manual pairing.
-		var manual int
-		err := s.db.QueryRow(`SELECT COALESCE(manual,0) FROM ebook_pairs WHERE audio_item_id=?`, audio.id).Scan(&manual)
-		if err == nil && manual != 0 {
-			continue
-		}
 		best := 0.0
 		bestID := ""
 		ambiguous := false
@@ -224,17 +220,16 @@ func (s *Scanner) Repair() error {
 				ambiguous = true
 			}
 		}
-		// Threshold: below 0.6 the pair is noise; ambiguous ties are dropped.
-		if best < 0.6 || ambiguous {
+		if best < minimumEbookMatchConfidence || ambiguous {
 			bestID = ""
 			best = 0
 		}
-		// Manual pairs were skipped above, so a plain upsert is safe here.
-		_, err = s.db.Exec(`
+		_, err := s.db.Exec(`
 			INSERT INTO ebook_pairs(audio_item_id, ebook_item_id, confidence, manual, paired_at)
 			VALUES(?,?,?,0,?)
 			ON CONFLICT(audio_item_id) DO UPDATE SET
-				ebook_item_id=excluded.ebook_item_id, confidence=excluded.confidence, paired_at=excluded.paired_at`,
+				ebook_item_id=excluded.ebook_item_id, confidence=excluded.confidence, paired_at=excluded.paired_at
+			WHERE ebook_pairs.manual=0`,
 			audio.id, bestID, best, time.Now().Unix())
 		if err != nil {
 			return err

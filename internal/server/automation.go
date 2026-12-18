@@ -66,19 +66,6 @@ func (s *Scheduler) tick(ctx context.Context) {
 	s.enqueueCandidates(ctx, store)
 }
 
-// automationFingerprintForItem reads the current inventory fingerprint for
-// success marking. A missing row yields an empty fingerprint, which never
-// matches a real fingerprint — the item simply stays eligible, same as before
-// success tracking existed.
-func automationFingerprintForItem(store *Store, itemID string) string {
-	var fingerprint string
-	row := store.DB().QueryRow(`SELECT COALESCE(fingerprint,'') FROM inventory_items WHERE item_id=?`, itemID)
-	if err := row.Scan(&fingerprint); err != nil {
-		return ""
-	}
-	return fingerprint
-}
-
 // processTerminalJobs applies exactly-once aftermath to automated jobs that
 // reached a terminal state: success resets backoff (and optionally publishes),
 // failure increments backoff with a cooldown.
@@ -91,37 +78,19 @@ func (s *Scheduler) processTerminalJobs(ctx context.Context, store *Store) {
 		if !terminal {
 			continue
 		}
-		itemID := job.ABS.ItemID
-		switch job.Status {
-		case StatusComplete:
-			if s.config.AutoPublish {
-				fresh, err := store.Get(job.ID)
-				if err == nil {
-					response := s.server.publishJobSidecars(ctx, fresh, []string{"vtt", "srt"}, false, true)
-					log.Printf("automation: auto-publish %s: %s", job.Name, response.Status)
-				}
+		publishStatus := ""
+		if job.Status == StatusComplete && s.config.AutoPublish {
+			response := s.server.publishJobSidecars(ctx, job, []string{"vtt", "srt"}, false, true)
+			publishStatus = response.Status
+			if response.ScanError != "" {
+				publishStatus = "scan failed"
+			} else if response.StateError != "" {
+				publishStatus = "state update failed"
 			}
-			// Record success against the fingerprint scanned when the job was
-			// submitted. The inventory row may have been rescanned since, but
-			// the fingerprint comparison in candidate selection is
-			// conservative in the right direction: a rescan with changed audio
-			// produces a different fingerprint and re-qualifies the item.
-			store.RecordAutomationSuccess(itemID, automationFingerprintForItem(store, itemID))
-			log.Printf("automation: completed %s", job.Name)
-		case StatusFailed, StatusCanceled:
-			reason := job.Error
-			if reason == "" {
-				reason = string(job.Status)
-			}
-			store.RecordAutomationFailure(itemID, reason)
-			log.Printf("automation: %s %s: %s", job.Status, job.Name, reason)
 		}
-		// Mark processed even when publish failed: publishing is retryable by
-		// hand, and re-publishing automatically would not be idempotent-safe
-		// against partially written sidecars.
-		_ = store.Update(job.ID, func(j *Job) {
-			j.AutomationProcessed = true
-		})
+		if err := store.recordAutomationResult(job, publishStatus); err != nil {
+			log.Printf("automation: record terminal job %s: %v", job.ID, err)
+		}
 	}
 }
 
@@ -195,7 +164,7 @@ func (s *Scheduler) enqueueCandidates(ctx context.Context, store *Store) {
 		if store.ActiveJobForItem(candidate.ItemID) != "" {
 			continue
 		}
-		job, err := s.server.submitABSItem(ctx, candidate.ItemID, "")
+		_, err := s.server.submitABSItem(ctx, candidate.ItemID, "", true)
 		if err != nil {
 			if errors.Is(err, errActiveABSJobExists) {
 				continue
@@ -203,11 +172,6 @@ func (s *Scheduler) enqueueCandidates(ctx context.Context, store *Store) {
 			log.Printf("automation: submit %q failed: %v", candidate.Title, err)
 			store.RecordAutomationFailure(candidate.ItemID, err.Error())
 			continue
-		}
-		if err := store.Update(job.ID, func(j *Job) {
-			j.Automation = true
-		}); err != nil {
-			log.Printf("automation: mark job automated failed: %v", err)
 		}
 		log.Printf("automation: queued %q (%.1f hours)", candidate.Title, candidate.Duration/3600)
 		capacity--

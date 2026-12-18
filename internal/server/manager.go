@@ -186,10 +186,8 @@ func (m *Manager) SubmitABSJob(job *Job) error {
 	m.absSubmitMu.Lock()
 	defer m.absSubmitMu.Unlock()
 	if job.ABS != nil {
-		for _, existing := range m.store.List() {
-			if existing.ABS != nil && existing.ABS.ItemID == job.ABS.ItemID && (existing.Status == StatusQueued || existing.Status == StatusRunning) {
-				return &activeABSJobError{jobID: existing.ID}
-			}
+		if active := m.store.ActiveJobForItem(job.ABS.ItemID); active != "" {
+			return &activeABSJobError{jobID: active}
 		}
 	}
 	return m.Submit(job)
@@ -217,12 +215,23 @@ func (m *Manager) Cancel(id string) error {
 func (m *Manager) Retry(id string) error {
 	m.retryMu.Lock()
 	defer m.retryMu.Unlock()
+	m.store.retentionMu.Lock()
+	defer m.store.retentionMu.Unlock()
+	m.absSubmitMu.Lock()
+	defer m.absSubmitMu.Unlock()
+	m.correctionMu.Lock()
+	defer m.correctionMu.Unlock()
 	job, err := m.store.Get(id)
 	if err != nil {
 		return err
 	}
 	if job.Status == StatusQueued || job.Status == StatusRunning {
 		return errors.New("job is already queued or running")
+	}
+	if job.ABS != nil {
+		if active := m.store.ActiveJobForItem(job.ABS.ItemID); active != "" {
+			return &activeABSJobError{jobID: active}
+		}
 	}
 	m.cancelsMu.Lock()
 	_, stillStopping := m.cancels[id]
@@ -237,6 +246,8 @@ func (m *Manager) Retry(id string) error {
 		j.Error = ""
 		j.StartedAt = nil
 		j.CompletedAt = nil
+		j.AutomationProcessed = false
+		j.AutomationPublish = ""
 		j.CompletedFiles = 0
 		j.Duration = 0
 		j.SegmentCount = 0
@@ -449,6 +460,11 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		}
 		partPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.json", index+1))
 		if !reused {
+			fingerprintPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.fingerprint", index+1))
+			if err := os.Remove(fingerprintPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				m.failJob(id, "could not invalidate the previous transcript fingerprint")
+				return
+			}
 			m.addJobEvent(id, "artifact", "writing raw backend response", index+1, audioFile.Name)
 			if err := writeFileAtomic(partPath, raw, 0o644); err != nil {
 				message := redactSensitivePaths(fmt.Errorf("write raw transcript part: %v", err).Error(), m.store.JobDir(id), partPath)
@@ -460,7 +476,6 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 			// reuse the artifact only when the input is byte-identical in
 			// size+mtime. Written after the artifact itself so a crash between
 			// the two writes degrades to re-transcription, never stale reuse.
-			fingerprintPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.fingerprint", index+1))
 			_ = writeFileAtomic(fingerprintPath, []byte(formatAudioFingerprint(before)), 0o644)
 		}
 
@@ -576,6 +591,11 @@ func (m *Manager) prepareAudioFile(ctx context.Context, jobID string, index int,
 			if audioFile.Source != nil && audioFile.Source.Size > 0 && stat.Size() != audioFile.Source.Size {
 				return audioFile, fmt.Errorf("audio input size changed since Audiobookshelf scan: got %d bytes, expected %d", stat.Size(), audioFile.Source.Size)
 			}
+			if audioFile.Source != nil && audioFile.Source.MtimeMs > 0 &&
+				!pathInside(filepath.Join(m.store.JobDir(jobID), "input"), audioFile.Path) &&
+				stat.ModTime().UnixMilli() != audioFile.Source.MtimeMs {
+				return audioFile, errors.New("audio input changed since Audiobookshelf import")
+			}
 			m.addJobEvent(jobID, "input", fmt.Sprintf("using local input file (%.1f MB)", float64(stat.Size())/(1024*1024)), index+1, audioFile.Name)
 			return audioFile, nil
 		}
@@ -641,6 +661,7 @@ func (m *Manager) prepareAudioFile(ctx context.Context, jobID string, index int,
 		if index < len(j.Files) {
 			j.Files[index].Path = finalPath
 			j.Files[index].Size = written
+			j.Files[index].InputExpired = false
 		}
 	})
 	return audioFile, nil

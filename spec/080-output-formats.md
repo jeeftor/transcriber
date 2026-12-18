@@ -72,6 +72,8 @@ When backend word timings are available, VTT rendering may include WebVTT inline
 
 Word-level VTT output shall be configurable. Inline timestamp tags are valid WebVTT and useful for clients that support them, but some noncompliant players may mishandle them.
 
+Rendered word timestamps must strictly increase and fall inside the enclosing cue after rounding to milliseconds. Words with unusable timestamps remain in the cue text.
+
 SRT has no equivalent portable word-timing representation and shall remain cue-level.
 
 ## AudioBooth compatibility

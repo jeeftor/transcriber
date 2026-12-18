@@ -73,7 +73,7 @@ func (s *Server) findABSEPUBMatch(ctx context.Context, itemID string) (absEPUBSe
 			score := MatchConfidence(metadata.Title, metadata.AuthorName, ebook.Title, ebook.AuthorName)
 			// Require stronger evidence than the inventory's pairing threshold.
 			// An exact title with a conflicting author scores 0.65.
-			if score < 0.75 {
+			if score < minimumEbookMatchConfidence {
 				continue
 			}
 			switch {

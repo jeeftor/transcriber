@@ -96,6 +96,11 @@ func (s *Server) publishJobSidecars(ctx context.Context, job Job, formats []stri
 	defer s.publishMu.Unlock()
 	s.manager.correctionMu.Lock()
 	defer s.manager.correctionMu.Unlock()
+	current, err := s.manager.Store().Get(job.ID)
+	if err != nil || current.Status != StatusComplete {
+		return publishResponse{JobID: job.ID, Status: "failed", StateError: "job is no longer complete"}
+	}
+	job = current
 	corrected := s.manager.currentCorrection(ctx, job) != nil
 	results := make([]publishFileResult, 0, len(job.Files))
 	anyWritten := false

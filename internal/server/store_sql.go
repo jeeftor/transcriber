@@ -125,15 +125,22 @@ func insertEventsTx(tx *sql.Tx, jobID string, events []JobEvent, startSeq int) e
 }
 
 func updateJobSQL(db *sql.DB, job *Job, eventsBefore int) error {
-	data, err := jobRowData(job)
-	if err != nil {
-		return err
-	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := updateJobTx(tx, job, eventsBefore); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func updateJobTx(tx *sql.Tx, job *Job, eventsBefore int) error {
+	data, err := jobRowData(job)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(
 		`UPDATE jobs SET status=?, data=? WHERE id=?`,
 		string(job.Status), data, job.ID,
@@ -147,7 +154,7 @@ func updateJobSQL(db *sql.DB, job *Job, eventsBefore int) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func loadEventsSQL(db *sql.DB, jobID string) ([]JobEvent, error) {

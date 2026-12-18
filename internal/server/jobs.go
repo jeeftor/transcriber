@@ -33,6 +33,7 @@ type AudioFile struct {
 	SegmentCount     int              `json:"segment_count,omitempty"`
 	ChunkCount       int              `json:"chunk_count,omitempty"`
 	CompletedChunks  int              `json:"completed_chunks,omitempty"`
+	InputExpired     bool             `json:"input_expired,omitempty"`
 	Source           *AudioFileSource `json:"source,omitempty"`
 	PublishStatus    string           `json:"publish_status,omitempty"`
 	PublishedFormats []string         `json:"published_formats,omitempty"`
@@ -62,10 +63,11 @@ type JobEvent struct {
 
 // ABSJobSource links a transcription job back to an Audiobookshelf item.
 type ABSJobSource struct {
-	ItemID    string `json:"item_id"`
-	LibraryID string `json:"library_id"`
-	Title     string `json:"title,omitempty"`
-	Author    string `json:"author,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	ItemID      string `json:"item_id"`
+	LibraryID   string `json:"library_id"`
+	Title       string `json:"title,omitempty"`
+	Author      string `json:"author,omitempty"`
 }
 
 type Job struct {
@@ -92,6 +94,7 @@ type Job struct {
 	// already applied terminal-state aftermath (backoff, auto-publish).
 	Automation          bool   `json:"automation,omitempty"`
 	AutomationProcessed bool   `json:"automation_processed,omitempty"`
+	AutomationPublish   string `json:"automation_publish,omitempty"`
 	ChapterCount        int    `json:"chapter_count,omitempty"`
 	ChapterSource       string `json:"chapter_source,omitempty"`
 	CorrectionCount     int    `json:"correction_count,omitempty"`
@@ -100,10 +103,11 @@ type Job struct {
 var ErrJobNotFound = errors.New("job not found")
 
 type Store struct {
-	mu   sync.RWMutex
-	dir  string
-	db   *sql.DB
-	jobs map[string]*Job
+	retentionMu sync.Mutex
+	mu          sync.RWMutex
+	dir         string
+	db          *sql.DB
+	jobs        map[string]*Job
 }
 
 // OpenStore opens the SQLite-backed job store in dir. Legacy per-job

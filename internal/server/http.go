@@ -381,6 +381,10 @@ func (s *Server) handleFileAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	audioPath := s.playbackAudioPath(job, job.Files[index-1])
 	if audioPath == "" {
+		if job.Files[index-1].InputExpired {
+			writeError(w, http.StatusGone, errors.New("cached audio expired; retry transcription to download it again"))
+			return
+		}
 		writeError(w, http.StatusNotFound, errors.New("audio file is unavailable for playback"))
 		return
 	}
@@ -412,7 +416,7 @@ func (s *Server) playbackAudioPath(job Job, audioFile AudioFile) string {
 	// the currently validated canonical path. If no path was persisted (for
 	// example a job created before a mount appeared), the validated direct path
 	// is still acceptable and avoids an unnecessary API-download copy.
-	if audioFile.Path == "" || filepath.Clean(audioFile.Path) == direct {
+	if audioFile.Path == "" || filepath.Clean(audioFile.Path) == direct || audioFile.InputExpired {
 		return direct
 	}
 	return ""

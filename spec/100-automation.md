@@ -41,6 +41,8 @@ Full cron-expression support may be added later but is not required for the firs
 
 The scheduler shall not create duplicate active jobs for the same item and source fingerprint. Failures shall be visible and retryable but shall not hot-loop indefinitely. Backoff or maximum automatic attempts are required.
 
+Completion records the fingerprint captured from the imported Audiobookshelf item. A rescan that finds replacement audio can make the newer fingerprint eligible. A failed detail lookup retains the item's prior coverage and automation settings. Automatic publication status is recorded separately from the completed transcription, with the usual manual publish controls available for recovery.
+
 ## AU-4: Resource control
 
 Automatic jobs shall respect backend health, capacity, and conservative worker configuration. Nightly processing should be bounded so it does not monopolize inference hardware or storage.

@@ -3,6 +3,8 @@
 // input and keeps local filesystem policy outside this package.
 package abs
 
+import "encoding/json"
+
 // Library is an Audiobookshelf library.
 type Library struct {
 	ID        string   `json:"id"`
@@ -81,11 +83,30 @@ type LibraryFile struct {
 
 // FileMetadata identifies a file as Audiobookshelf sees it.
 type FileMetadata struct {
-	Filename string `json:"filename"`
-	Path     string `json:"path,omitempty"`
-	RelPath  string `json:"relPath,omitempty"`
-	Size     int64  `json:"size,omitempty"`
-	MtimeMs  int64  `json:"mtimeMs,omitempty"`
+	Filename  string `json:"filename"`
+	Path      string `json:"path,omitempty"`
+	RelPath   string `json:"relPath,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	SizeKnown bool   `json:"-"`
+	MtimeMs   int64  `json:"mtimeMs,omitempty"`
+}
+
+// UnmarshalJSON distinguishes an empty file from metadata that omits size.
+func (f *FileMetadata) UnmarshalJSON(data []byte) error {
+	type fileMetadata FileMetadata
+	var decoded struct {
+		fileMetadata
+		Size *int64 `json:"size"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*f = FileMetadata(decoded.fileMetadata)
+	if decoded.Size != nil {
+		f.Size = *decoded.Size
+		f.SizeKnown = true
+	}
+	return nil
 }
 
 // AudioFile is an audio library file with playback metadata.

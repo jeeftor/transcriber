@@ -55,6 +55,8 @@ Queued or running jobs may be canceled. Finished, failed, or canceled jobs may b
 
 The server shall stream multipart uploads and backend multipart requests without buffering complete multi-GB audio files in memory.
 
+If the backend returns transcript text without segment timings, the job reports that the selected model cannot produce timestamped transcripts. Uploaded originals are retained. The opt-in input retention window applies only to re-downloadable Audiobookshelf inputs.
+
 ### TP-8: Progress and operator activity — implemented coarse-grained version
 
 The UI shall show upload progress, per-file completion state, elapsed running time, and a durable coarse-grained job activity timeline. The server records operator-oriented events for queueing, worker/backend selection, input preparation, direct-file use or ABS download, submission to the transcription backend, backend response summary, artifact writing, completion, cancellation, interruption, and failure. Events include timestamps, stage labels, optional one-based file index/name, and redacted messages; the persisted timeline is capped to a bounded recent history rather than treating events as an unbounded log.

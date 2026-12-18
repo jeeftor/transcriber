@@ -190,6 +190,7 @@ func (s *Scanner) scanAll(ctx context.Context) error {
 		return fmt.Errorf("list libraries: %w", err)
 	}
 	scanned := make(map[string]bool)
+	failures := 0
 	for _, library := range libraries {
 		if library.MediaType != "book" {
 			continue
@@ -199,17 +200,15 @@ func (s *Scanner) scanAll(ctx context.Context) error {
 			return fmt.Errorf("list items for library %s: %w", library.Name, err)
 		}
 		for _, summary := range summaries {
+			scanned[summary.ID] = true
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			default:
 			}
 			if err := s.scanItem(ctx, library, summary.ID); err != nil {
-				// Item-level failures are non-fatal: one corrupt item must
-				// not block the rest of the library.
-				continue
+				failures++
 			}
-			scanned[summary.ID] = true
 		}
 	}
 	// Items that disappeared from Audiobookshelf are dropped from inventory.
@@ -220,6 +219,9 @@ func (s *Scanner) scanAll(ctx context.Context) error {
 	// survive by contract.
 	if err := s.Repair(); err != nil {
 		return fmt.Errorf("recompute ebook pairs: %w", err)
+	}
+	if failures > 0 {
+		return fmt.Errorf("inventory partially refreshed: details unavailable for %d item(s)", failures)
 	}
 	return nil
 }
@@ -279,7 +281,7 @@ func (s *Scanner) pruneMissing(scanned map[string]bool) error {
 		// failure rather than an empty library.
 		return nil
 	}
-	rows, err := s.db.Query(`SELECT item_id FROM inventory_items`)
+	rows, err := s.db.Query(`SELECT item_id FROM inventory_items UNION SELECT item_id FROM ebook_items`)
 	if err != nil {
 		return err
 	}
@@ -294,12 +296,26 @@ func (s *Scanner) pruneMissing(scanned map[string]bool) error {
 			stale = append(stale, id)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, id := range stale {
-		if _, err := s.db.Exec(`DELETE FROM inventory_items WHERE item_id=?`, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM inventory_items WHERE item_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM ebook_items WHERE item_id=?`, id); err != nil {
 			return err
 		}
 	}
-	return rows.Err()
+	return tx.Commit()
 }
 
 // ListInventory returns stored coverage rows, optionally filtered.
@@ -425,6 +441,46 @@ func (s *Store) RecordAutomationSuccess(itemID, fingerprint string) {
 	_, _ = s.db.Exec(`UPDATE inventory_items SET auto_attempts=0, auto_done_fingerprint=?, last_failure=NULL, failure_reason=NULL WHERE item_id=?`, fingerprint, itemID)
 }
 
+func (s *Store) recordAutomationResult(job Job, publishStatus string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.jobs[job.ID]
+	if current == nil || current.Status != job.Status || current.CompletedAt != nil && job.CompletedAt != nil && !current.CompletedAt.Equal(*job.CompletedAt) || current.AutomationProcessed {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if job.Status == StatusComplete {
+		_, err = tx.Exec(`UPDATE inventory_items SET auto_attempts=0, auto_done_fingerprint=?, last_failure=NULL, failure_reason=NULL WHERE item_id=?`, job.ABS.Fingerprint, job.ABS.ItemID)
+	} else {
+		reason := job.Error
+		if reason == "" {
+			reason = string(job.Status)
+		}
+		_, err = tx.Exec(`UPDATE inventory_items SET auto_attempts=auto_attempts+1, last_failure=?, failure_reason=? WHERE item_id=?`, time.Now().Unix(), reason, job.ABS.ItemID)
+	}
+	if err != nil {
+		return err
+	}
+	updated := copyJob(current)
+	updated.AutomationProcessed = true
+	updated.AutomationPublish = publishStatus
+	if publishStatus != "" {
+		appendJobEvent(&updated, "publish", "automatic sidecar publication: "+publishStatus, 0, "")
+	}
+	if err := updateJobTx(tx, &updated, len(current.Events)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.jobs[job.ID] = &updated
+	return nil
+}
+
 // AutomationEnabledItems returns candidates for automatic transcription:
 // non-excluded items with missing coverage that have not exhausted backoff.
 func (s *Store) AutomationCandidates(maxAttempts int, cooldown time.Duration, limit int) ([]InventoryItem, error) {
@@ -467,7 +523,9 @@ func (s *Store) SetInventoryExcluded(itemID string, excluded bool) error {
 
 // ActiveJobForItem returns the id of any queued/running job for an ABS item.
 func (s *Store) ActiveJobForItem(itemID string) string {
-	for _, job := range s.List() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, job := range s.jobs {
 		if job.ABS != nil && job.ABS.ItemID == itemID && (job.Status == StatusQueued || job.Status == StatusRunning) {
 			return job.ID
 		}
