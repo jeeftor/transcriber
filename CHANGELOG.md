@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Correct the pinned Compose example for the feature release line. Contains the same job activity timeline and branding functionality intended for 0.1.0.
+
 ## 0.1.0
 
 - Add a bounded durable job activity timeline showing queueing, input preparation/download, backend submission/response, artifact writing, and terminal outcomes.
