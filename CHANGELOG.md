@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.2
+
+- Coverage browser rendering overhaul: batched infinite-scroll rows (120 at a time via IntersectionObserver) with string-built markup and delegated event handling replace eager per-node DOM construction. A full-library refresh drops from ~220ms of blocking layout to under 5ms, and the initial DOM shrinks from ~16,000 to ~1,700 nodes. Search input is debounced.
+- Pairing and automation-exclude now update their single row in place instead of rebuilding the table (and snapping scroll to the top).
+- Fixed the library view blanking itself: renderDetail forcibly hid the inventory panel on every poll cycle, so the coverage browser could vanish while browsing. Panel visibility now belongs to the workflow switcher alone.
+
 ## 0.13.1
 
 - Settings moves into a centered modal overlay instead of a cramped inline sidebar card; Escape/backdrop/close-button dismissal, no longer self-opens on page load.

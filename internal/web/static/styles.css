@@ -785,3 +785,10 @@ button.pair-button {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.inventory-sentinel {
+  text-align: center;
+  color: #7d8ea8;
+  font-size: 12px;
+  padding: 14px;
+}

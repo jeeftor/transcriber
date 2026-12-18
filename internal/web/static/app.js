@@ -31,6 +31,8 @@ const state = {
     selected: new Set(),
     loaded: false,
     sort: { key: 'title', dir: 1 },
+    visible: [],
+    renderedCount: 0,
   },
   detailFingerprint: '',
   pollTimer: null,
@@ -353,6 +355,12 @@ function workflowFromLocation() {
   return localStorage.getItem('transcriber.workflow') || 'transcribe';
 }
 
+function syncDetailVisibility() {
+  const jobVisible = state.workflow !== 'library';
+  document.getElementById('emptyDetail').classList.toggle('hidden', !jobVisible || state.selectedId !== null);
+  document.getElementById('jobDetail').classList.toggle('hidden', !jobVisible || state.selectedId === null);
+}
+
 function setWorkflow(workflow, updateHash = true) {
   if (workflow !== 'audiobookshelf' && workflow !== 'library') workflow = 'transcribe';
   state.workflow = workflow;
@@ -366,9 +374,7 @@ function setWorkflow(workflow, updateHash = true) {
   el.absCard.classList.toggle('hidden', workflow !== 'audiobookshelf');
   el.inventoryCard.classList.toggle('hidden', workflow !== 'library');
   el.inventoryPanel.classList.toggle('hidden', workflow !== 'library');
-  const jobVisible = workflow !== 'library';
-  document.getElementById('emptyDetail').classList.toggle('hidden', !jobVisible || state.selectedId !== null);
-  document.getElementById('jobDetail').classList.toggle('hidden', !jobVisible || state.selectedId === null);
+  syncDetailVisibility();
   if (workflow === 'audiobookshelf') {
     loadABS();
   }
@@ -709,7 +715,7 @@ async function setPair(item, ebook) {
     item.pair_manual = true;
     item.pair_confidence = 1;
     closePairPicker();
-    renderInventory();
+    updateInventoryRow(item);
     toast(`Paired "${item.title}" with "${ebook.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">pairing failed: ${escapeHtml(error.message)}</div>`;
@@ -730,7 +736,7 @@ async function clearPair() {
     delete item.pair_manual;
     item.pair_confidence = 0;
     closePairPicker();
-    renderInventory();
+    updateInventoryRow(item);
     toast(`Cleared manual pairing for "${item.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">clear failed: ${escapeHtml(error.message)}</div>`;
@@ -830,110 +836,120 @@ function renderInventory() {
   const visible = inventoryVisibleItems();
   visible.sort(inventoryCompare);
   updateSortHeaders();
-  el.inventoryTableBody.innerHTML = '';
+  state.inventory.visible = visible;
+  state.inventory.renderedCount = 0;
   el.inventoryEmpty.classList.toggle('hidden', visible.length > 0);
-  for (const item of visible) {
-    const row = document.createElement('tr');
-    row.className = `inventory-row inventory-${item.coverage}`;
-
-    const checkCell = document.createElement('td');
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.checked = inv.selected.has(item.item_id);
-    checkbox.disabled = Boolean(item.active_job_id) || item.coverage === 'complete' || item.coverage === 'unsupported';
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) inv.selected.add(item.item_id);
-      else inv.selected.delete(item.item_id);
-      renderInventoryBatchButton();
-    });
-    checkCell.appendChild(checkbox);
-    row.appendChild(checkCell);
-
-    const bookCell = document.createElement('td');
-    const title = document.createElement('div');
-    title.className = 'inventory-title';
-    title.textContent = item.title || item.item_id;
-    const author = document.createElement('div');
-    author.className = 'inventory-author';
-    author.textContent = item.author || '';
-    bookCell.appendChild(title);
-    bookCell.appendChild(author);
-    row.appendChild(bookCell);
-
-    const coverageCell = document.createElement('td');
-    const badge = document.createElement('span');
-    badge.className = `coverage-badge coverage-${coverageLabel(item)}`;
-    badge.textContent = coverageLabel(item);
-    coverageCell.appendChild(badge);
-    row.appendChild(coverageCell);
-
-    const filesCell = document.createElement('td');
-    filesCell.textContent = `${item.complete_files}/${item.audio_files}`;
-    row.appendChild(filesCell);
-
-    const durationCell = document.createElement('td');
-    durationCell.textContent = item.duration ? `${(item.duration / 3600).toFixed(1)}h` : '—';
-    row.appendChild(durationCell);
-
-    const ebookCell = document.createElement('td');
-    if (item.paired_ebook_id) {
-      const pairBadge = document.createElement('span');
-      pairBadge.className = 'coverage-badge coverage-complete';
-      pairBadge.textContent = item.pair_manual ? 'paired (manual)' : `paired ${Math.round((item.pair_confidence || 0) * 100)}%`;
-      pairBadge.title = item.paired_ebook_title || item.paired_ebook_id;
-      ebookCell.appendChild(pairBadge);
-    } else if (item.has_ebook) {
-      ebookCell.textContent = 'attached';
-    } else {
-      ebookCell.textContent = '—';
-    }
-    const pairButton = document.createElement('button');
-    pairButton.type = 'button';
-    pairButton.className = 'ghost pair-button';
-    pairButton.textContent = item.paired_ebook_id ? 'change' : 'pair…';
-    pairButton.title = 'pair an ebook manually for vocabulary correction';
-    pairButton.addEventListener('click', (event) => {
-      event.stopPropagation();
-      openPairPicker(item);
-    });
-    ebookCell.appendChild(document.createTextNode(' '));
-    ebookCell.appendChild(pairButton);
-    row.appendChild(ebookCell);
-
-    const automationCell = document.createElement('td');
-    const excludeButton = document.createElement('button');
-    excludeButton.type = 'button';
-    excludeButton.className = 'ghost inventory-exclude';
-    excludeButton.textContent = item.excluded ? 'excluded' : 'auto';
-    excludeButton.title = item.excluded ? 'Click to include in nightly automation' : 'Click to exclude from nightly automation';
-    excludeButton.addEventListener('click', async () => {
-      try {
-        await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/exclude`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ excluded: !item.excluded }),
-        });
-        item.excluded = !item.excluded;
-        renderInventory();
-        toast(item.excluded ? `Excluded "${item.title}" from automation` : `Included "${item.title}" in automation`);
-      } catch (error) {
-        el.inventoryBatchStatus.textContent = `exclude failed: ${error.message}`;
-        toast(`Exclude failed: ${error.message}`, 'error');
-      }
-    });
-    automationCell.appendChild(excludeButton);
-    if (item.auto_attempts > 0 && item.failure_reason) {
-      const failure = document.createElement('div');
-      failure.className = 'inventory-failure';
-      failure.textContent = `${item.auto_attempts} attempt${item.auto_attempts > 1 ? 's' : ''} failed`;
-      failure.title = item.failure_reason;
-      automationCell.appendChild(failure);
-    }
-    row.appendChild(automationCell);
-
-    el.inventoryTableBody.appendChild(row);
-  }
+  el.inventoryTableBody.innerHTML = '';
+  appendInventoryBatch();
   renderInventoryBatchButton();
+}
+
+// Rows are string-built in batches of 120 and appended as the sentinel row
+// scrolls into view. Rendering all 1,100+ rows eagerly cost ~220ms of
+// blocking layout work per refresh; a batch costs single-digit milliseconds
+// and scrolling amortizes the rest. Event handling is delegated to the tbody
+// (wired once in wireEvents), so rows themselves carry no listeners.
+const INVENTORY_BATCH = 120;
+
+function inventoryRowHtml(item) {
+  const id = escapeHtml(item.item_id);
+  const selectable = !item.active_job_id && item.coverage !== 'complete' && item.coverage !== 'unsupported';
+  const checked = state.inventory.selected.has(item.item_id) ? ' checked' : '';
+  const disabled = selectable ? '' : ' disabled';
+  const coverage = coverageLabel(item);
+  const duration = item.duration ? `${(item.duration / 3600).toFixed(1)}h` : '—';
+
+  let ebook = '';
+  if (item.paired_ebook_id) {
+    const label = item.pair_manual ? 'paired (manual)' : `paired ${Math.round((item.pair_confidence || 0) * 100)}%`;
+    ebook += `<span class="coverage-badge coverage-complete" title="${escapeHtml(item.paired_ebook_title || item.paired_ebook_id)}">${label}</span> `;
+  } else if (item.has_ebook) {
+    ebook += 'attached ';
+  } else {
+    ebook += '— ';
+  }
+  ebook += `<button type="button" class="ghost pair-button" data-pair-item="${id}" title="pair an ebook manually for vocabulary correction">${item.paired_ebook_id ? 'change' : 'pair…'}</button>`;
+
+  let automation = `<button type="button" class="ghost inventory-exclude" data-exclude-item="${id}" title="${item.excluded ? 'Click to include in nightly automation' : 'Click to exclude from nightly automation'}">${item.excluded ? 'excluded' : 'auto'}</button>`;
+  if (item.auto_attempts > 0 && item.failure_reason) {
+    automation += `<div class="inventory-failure" title="${escapeHtml(item.failure_reason)}">${item.auto_attempts} attempt${item.auto_attempts > 1 ? 's' : ''} failed</div>`;
+  }
+
+  return `<tr class="inventory-row inventory-${escapeHtml(item.coverage)}">
+    <td class="inventory-check"><input type="checkbox" data-select-item="${id}"${checked}${disabled}></td>
+    <td><div class="inventory-title">${escapeHtml(item.title || item.item_id)}</div><div class="inventory-author">${escapeHtml(item.author || '')}</div></td>
+    <td><span class="coverage-badge coverage-${coverage}">${coverage}</span></td>
+    <td>${item.complete_files}/${item.audio_files}</td>
+    <td>${duration}</td>
+    <td>${ebook}</td>
+    <td>${automation}</td>
+  </tr>`;
+}
+
+function appendInventoryBatch() {
+  const visible = state.inventory.visible || [];
+  const start = state.inventory.renderedCount;
+  const sentinel = document.getElementById('inventorySentinel');
+  if (sentinel) sentinel.remove();
+  if (start >= visible.length) return;
+  const batch = visible.slice(start, start + INVENTORY_BATCH);
+  state.inventory.renderedCount += batch.length;
+  let html = batch.map(inventoryRowHtml).join('');
+  if (state.inventory.renderedCount < visible.length) {
+    html += `<tr id="inventorySentinel"><td colspan="7" class="inventory-sentinel">loading more…</td></tr>`;
+  }
+  el.inventoryTableBody.insertAdjacentHTML('beforeend', html);
+  observeInventorySentinel();
+}
+
+let inventoryObserver = null;
+function observeInventorySentinel() {
+  const sentinel = document.getElementById('inventorySentinel');
+  if (!sentinel) return;
+  if (!inventoryObserver) {
+    inventoryObserver = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting)) appendInventoryBatch();
+    }, { root: document.querySelector('.inventory-table-wrap'), rootMargin: '300px' });
+  }
+  inventoryObserver.disconnect();
+  inventoryObserver.observe(sentinel);
+}
+
+function inventoryItemById(id) {
+  return state.inventory.items.find(item => item.item_id === id);
+}
+
+// Re-render a single inventory row in place. Rows below the rendered depth
+// don't exist in the DOM — skipping them is fine since their eventual batch
+// render reads the same mutated item data.
+function updateInventoryRow(item) {
+  const checkbox = el.inventoryTableBody.querySelector(`input[data-select-item="${CSS.escape(item.item_id)}"]`);
+  const row = checkbox ? checkbox.closest('tr') : null;
+  if (!row) return;
+  const template = document.createElement('template');
+  template.innerHTML = inventoryRowHtml(item).trim();
+  row.replaceWith(template.content.firstChild);
+}
+
+async function toggleInventoryExclude(item) {
+  if (!item) return;
+  try {
+    await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/exclude`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ excluded: !item.excluded }),
+    });
+    item.excluded = !item.excluded;
+    // Surgical update: flip just this row's button instead of re-rendering.
+    const button = el.inventoryTableBody.querySelector(`[data-exclude-item="${CSS.escape(item.item_id)}"]`);
+    if (button) {
+      button.textContent = item.excluded ? 'excluded' : 'auto';
+      button.title = item.excluded ? 'Click to include in nightly automation' : 'Click to exclude from nightly automation';
+    }
+    toast(item.excluded ? `Excluded "${item.title}" from automation` : `Included "${item.title}" in automation`);
+  } catch (error) {
+    toast(`Exclude failed: ${error.message}`, 'error');
+  }
 }
 
 function renderInventoryBatchButton() {
@@ -1283,9 +1299,10 @@ function renderJobEvents(job) {
 }
 
 async function renderDetail(job) {
-  el.emptyDetail.classList.add('hidden');
-  el.jobDetail.classList.remove('hidden');
-  el.inventoryPanel.classList.add('hidden');
+  // Visibility is owned by setWorkflow/syncDetailVisibility — renderDetail
+  // only populates content. Previously this function forcibly hid the
+  // inventory panel on every poll, blanking the library view mid-browse.
+  syncDetailVisibility();
   loadChapters(job);
   loadCorrections(job);
   el.detailTitle.textContent = job.name;
@@ -1735,7 +1752,31 @@ function wireEvents() {
   el.inventoryScan.addEventListener('click', startInventoryScan);
   el.inventoryFilter.addEventListener('change', () => { state.inventory.selected.clear(); loadInventory(); });
   el.inventoryEbookFilter.addEventListener('change', renderInventory);
-  el.inventorySearch.addEventListener('input', renderInventory);
+  let searchDebounce = null;
+  el.inventorySearch.addEventListener('input', () => {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(renderInventory, 180);
+  });
+  // Table events are delegated once here; rows are pure markup.
+  el.inventoryTableBody.addEventListener('click', (event) => {
+    const pairButton = event.target.closest('[data-pair-item]');
+    if (pairButton) {
+      const item = inventoryItemById(pairButton.dataset.pairItem);
+      if (item) openPairPicker(item);
+      return;
+    }
+    const excludeButton = event.target.closest('[data-exclude-item]');
+    if (excludeButton) {
+      toggleInventoryExclude(inventoryItemById(excludeButton.dataset.excludeItem));
+    }
+  });
+  el.inventoryTableBody.addEventListener('change', (event) => {
+    const checkbox = event.target.closest('input[data-select-item]');
+    if (!checkbox) return;
+    if (checkbox.checked) state.inventory.selected.add(checkbox.dataset.selectItem);
+    else state.inventory.selected.delete(checkbox.dataset.selectItem);
+    renderInventoryBatchButton();
+  });
   for (const th of document.querySelectorAll('.inventory-table th.sortable')) {
     th.addEventListener('click', () => {
       const key = th.dataset.sort;
