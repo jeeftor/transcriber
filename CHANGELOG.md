@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.3
+
+- Confirm or change EPUB pairings in the Audiobookshelf book card. Correction can download a confirmed or attached EPUB when its library is outside the local mounts.
+- Page the Jobs list and load full activity only for the open job. Fetch coverage pairings in one query.
+- Add a browser integration test and deployment guidance for authenticated access, backups, and recovery. Plain `make` now prints help.
+
 ## 0.14.2
 
 - Enforce backend capacity and prevent retries from queueing a second active job for the same Audiobookshelf item.

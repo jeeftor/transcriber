@@ -246,7 +246,7 @@ func (s *Scanner) scanItem(ctx context.Context, library abs.Library, itemID stri
 		if format == "" {
 			format = "unknown"
 		}
-		if err := s.recordEbook(library, item, format, item.Media.EbookFile.Metadata.Filename, item.Media.EbookFile.Metadata.Path); err != nil {
+		if err := recordEbook(s.db, library, item, format, item.Media.EbookFile.Metadata.Filename, item.Media.EbookFile.Metadata.Path); err != nil {
 			return err
 		}
 	}
@@ -531,4 +531,16 @@ func (s *Store) ActiveJobForItem(itemID string) string {
 		}
 	}
 	return ""
+}
+
+func (s *Store) activeABSJobs() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	active := make(map[string]string)
+	for _, job := range s.jobs {
+		if job.ABS != nil && (job.Status == StatusQueued || job.Status == StatusRunning) {
+			active[job.ABS.ItemID] = job.ID
+		}
+	}
+	return active
 }

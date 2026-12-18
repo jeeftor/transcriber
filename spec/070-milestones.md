@@ -206,7 +206,7 @@ Scope:
 - public/private confidential-data boundary enforced in CI
 - MIT license, README, changelog, and pinned Compose example
 - version/commit/build-date metadata in binary, API, UI, logs, and image labels
-- static non-root scratch image with healthcheck and runtime license notices
+- non-root Alpine image with a static server, ffmpeg, healthcheck, and runtime license notices
 - GitHub Actions CI and semantic-version-tag release pipeline
 - multi-architecture GHCR image with SBOM and provenance
 

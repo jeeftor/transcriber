@@ -3,12 +3,15 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jeeftor/transcriber/internal/abs"
 )
 
 type absEPUBMatch struct {
@@ -30,6 +33,62 @@ func (s *Server) handleABSEPUBMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleConfirmABSEPUB(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	if s.manager == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("job store is unavailable"))
+		return
+	}
+	var request struct {
+		EbookItemID string `json:"ebook_item_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || strings.TrimSpace(request.EbookItemID) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("an EPUB item ID is required"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	client := s.config.ABSClient
+	audio, err := client.Item(ctx, r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, errors.New("Audiobookshelf could not load the audiobook"))
+		return
+	}
+	ebook, err := client.Item(ctx, request.EbookItemID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, errors.New("Audiobookshelf could not load the EPUB"))
+		return
+	}
+	file := itemEPUB(ebook)
+	if audio.ID == "" || len(audio.Media.AudioFiles) == 0 || audio.IsInvalid || audio.IsMissing ||
+		ebook.ID == "" || file == nil || len(ebook.Media.AudioFiles) > 0 || ebook.Media.NumAudioFiles > 0 {
+		writeError(w, http.StatusConflict, errors.New("pairing requires an audiobook and an available ebook-only EPUB"))
+		return
+	}
+	store := s.manager.Store()
+	s.manager.correctionMu.Lock()
+	defer s.manager.correctionMu.Unlock()
+	if err := recordEbook(store.DB(), abs.Library{ID: ebook.LibraryID}, ebook, "epub", file.Metadata.Filename, file.Metadata.Path); err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("could not save the EPUB metadata"))
+		return
+	}
+	if err := store.SetManualPair(audio.ID, ebook.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("could not save the EPUB pairing"))
+		return
+	}
+	writeJSON(w, http.StatusOK, EbookPair{AudioItemID: audio.ID, EbookItemID: ebook.ID, EbookTitle: ebook.Media.Metadata.Title, Manual: true, Confidence: 1})
+}
+
+func itemEPUB(item *abs.LibraryItem) *abs.EbookFile {
+	file := item.Media.EbookFile
+	if item.IsInvalid || item.IsMissing || file == nil || !strings.EqualFold(filepath.Ext(file.Metadata.Filename), ".epub") {
+		return nil
+	}
+	return file
 }
 
 type absEPUBSearchResult struct {
@@ -63,10 +122,9 @@ func (s *Server) findABSEPUBMatch(ctx context.Context, itemID string) (absEPUBSe
 			return result, err
 		}
 		for _, item := range items {
-			file := item.Media.EbookFile
-			if item.ID == "" || item.ID == audio.ID || item.IsMissing || item.IsInvalid ||
+			if item.ID == "" || item.ID == audio.ID ||
 				len(item.Media.AudioFiles) > 0 || item.Media.NumAudioFiles > 0 ||
-				file == nil || !strings.EqualFold(filepath.Ext(file.Metadata.Filename), ".epub") {
+				itemEPUB(&item) == nil {
 				continue
 			}
 			ebook := item.Media.Metadata

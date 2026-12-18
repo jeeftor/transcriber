@@ -1,9 +1,23 @@
-.PHONY: run build bench-build inventory-build test fmt clean docker-build hygiene container-smoke
+.PHONY: help run build bench-build inventory-build test test-browser fmt clean docker-build hygiene container-smoke
 
 VERSION ?= dev
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell TZ=UTC date +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X github.com/jeeftor/transcriber/internal/buildinfo.Version=$(VERSION) -X github.com/jeeftor/transcriber/internal/buildinfo.Commit=$(COMMIT) -X github.com/jeeftor/transcriber/internal/buildinfo.Date=$(BUILD_DATE)
+
+help:
+	@printf '%s\n' \
+	  'make run              Start the local server' \
+	  'make build            Build the server' \
+	  'make bench-build      Build the backend benchmark' \
+	  'make inventory-build  Build the library inventory tool' \
+	  'make test             Check formatting and run Go tests' \
+	  'make test-browser     Run the browser integration test' \
+	  'make fmt              Format Go code' \
+	  'make clean            Remove local binaries' \
+	  'make docker-build     Build the container image' \
+	  'make hygiene          Scan for private deployment details' \
+	  'make container-smoke  Test the read-only container with disposable volumes'
 
 run:
 	go run ./cmd/transcriber-server
@@ -20,6 +34,9 @@ inventory-build:
 test:
 	@test -z "$$(gofmt -l cmd internal)" || { echo "gofmt needed:"; gofmt -l cmd internal; exit 1; }
 	go test ./...
+
+test-browser: build
+	node tests/browser/smoke.cjs ./transcriber-server
 
 fmt:
 	gofmt -w ./cmd ./internal

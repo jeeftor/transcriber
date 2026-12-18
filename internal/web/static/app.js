@@ -1,6 +1,9 @@
 const state = {
   config: null,
   jobs: [],
+  jobsOffset: 0,
+  jobsTotal: 0,
+  activeJobs: 0,
   selectedId: null,
   transcriptJobId: null,
   transcript: null,
@@ -94,6 +97,9 @@ const el = {
   detailProgressBar: document.getElementById('detailProgressBar'),
   detailProgressFill: document.getElementById('detailProgressFill'),
   jobsList: document.getElementById('jobsList'),
+  jobsPagination: document.getElementById('jobsPagination'),
+  newerJobs: document.getElementById('newerJobs'),
+  olderJobs: document.getElementById('olderJobs'),
   chaptersPanel: document.getElementById('chaptersPanel'),
   chaptersMeta: document.getElementById('chaptersMeta'),
   chaptersList: document.getElementById('chaptersList'),
@@ -266,7 +272,7 @@ function detailFingerprint(job) {
   return JSON.stringify([
     job.status, job.message, job.error, job.completed_files, job.duration,
     job.segment_count, job.backend_name, job.chapter_count, job.correction_count,
-    (job.events || []).length,
+    job.event_count ?? (job.events || []).length,
     (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.input_expired]),
   ]);
 }
@@ -302,28 +308,34 @@ function updateLiveWidgets(job) {
   updateDetailProgressBar(job);
 }
 
+const jobPageSize = 50;
+
 async function refreshJobs() {
   if (state.refreshing) return;
   state.refreshing = true;
   try {
-    const data = await api('/api/jobs');
+    const offset = state.jobsOffset;
+    const data = await api(`/api/jobs?summary=1&limit=${jobPageSize}&offset=${offset}`);
+    if (offset !== state.jobsOffset) return;
     state.jobs = data.jobs || [];
+    state.jobsTotal = data.total || 0;
+    state.activeJobs = data.active || 0;
     renderJobs();
     if (state.selectedId) {
-      const selected = state.jobs.find(job => job.id === state.selectedId);
+      const selected = state.jobs.find(job => job.id === state.selectedId)
+        || await api(`/api/jobs/${encodeURIComponent(state.selectedId)}`);
+      if (selected.id !== state.selectedId) return;
       if (selected) {
         const fingerprint = detailFingerprint(selected);
         if (fingerprint !== state.detailFingerprint || state.detailJobId !== selected.id) {
-          state.detailFingerprint = fingerprint;
-          await renderDetail(selected);
+          await renderSelectedJob(selected);
         } else {
           updateLiveWidgets(selected);
         }
       }
     } else if (state.jobs.length) {
       state.selectedId = state.jobs[0].id;
-      state.detailFingerprint = detailFingerprint(state.jobs[0]);
-      await renderDetail(state.jobs[0]);
+      await renderSelectedJob(state.jobs[0]);
     }
   } finally {
     state.refreshing = false;
@@ -331,12 +343,20 @@ async function refreshJobs() {
   }
 }
 
+async function renderSelectedJob(summary) {
+  const job = summary.event_count === undefined
+    ? summary : await api(`/api/jobs/${encodeURIComponent(summary.id)}`);
+  if (state.selectedId !== job.id) return;
+  state.detailFingerprint = detailFingerprint(job);
+  await renderDetail(job);
+}
+
 // Adaptive polling: fast while anything is queued/running, slow when idle,
 // slower still when the tab is hidden. schedulePoll is called at the end of
 // every refreshJobs so manual refreshes reset the cadence too.
 function schedulePoll() {
   clearTimeout(state.pollTimer);
-  const active = state.jobs.some(job => job.status === 'running' || job.status === 'queued');
+  const active = state.activeJobs > 0;
   const delay = document.hidden ? 30000 : active ? 2000 : 15000;
   state.pollTimer = setTimeout(pollTick, delay);
 }
@@ -632,7 +652,7 @@ async function uploadChapters(job) {
 // case is one click with no searching.
 
 function pairNormalize(text) {
-  return (text || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return (text || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function pairScore(audiobookTitle, ebookTitle) {
@@ -657,10 +677,9 @@ async function openPairPicker(item) {
   el.pairResults.innerHTML = '<div class="pair-empty">loading ebook catalog…</div>';
   el.pairSearch.focus();
   try {
-    if (!state.ebookCatalog) {
-      const data = await api('/api/ebooks');
-      state.ebookCatalog = data.items || [];
-    }
+    const data = await api('/api/ebooks');
+    if (state.pairItem !== item) return;
+    state.ebookCatalog = (data.items || []).filter(ebook => ebook.format === 'epub');
     renderPairResults();
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">ebook catalog unavailable: ${escapeHtml(error.message)}</div>`;
@@ -704,8 +723,11 @@ function renderPairResults() {
 }
 
 async function setPair(item, ebook) {
+  const fromBookSelection = state.abs.selectedItem === item;
+  const itemID = encodeURIComponent(item.item_id);
+  const path = fromBookSelection ? `/api/abs/items/${itemID}/epub-match` : `/api/inventory/items/${itemID}/pair`;
   try {
-    await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/pair`, {
+    await api(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ebook_item_id: ebook.item_id }),
@@ -716,9 +738,11 @@ async function setPair(item, ebook) {
     item.pair_confidence = 1;
     closePairPicker();
     updateInventoryRow(item);
+    if (state.abs.selectedItem === item) renderABSBookPair(item);
     toast(`Paired "${item.title}" with "${ebook.title}"`, 'success');
   } catch (error) {
-    el.pairResults.innerHTML = `<div class="pair-empty">pairing failed: ${escapeHtml(error.message)}</div>`;
+    if (fromBookSelection) showABSError(error.message);
+    if (state.pairItem === item) el.pairResults.innerHTML = `<div class="pair-empty">pairing failed: ${escapeHtml(error.message)}</div>`;
   }
 }
 
@@ -737,6 +761,7 @@ async function clearPair() {
     item.pair_confidence = 0;
     closePairPicker();
     updateInventoryRow(item);
+    if (state.abs.selectedItem === item) renderABSBookPair(item);
     toast(`Cleared manual pairing for "${item.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">clear failed: ${escapeHtml(error.message)}</div>`;
@@ -1220,6 +1245,9 @@ async function saveSettings() {
 }
 
 function renderJobs() {
+  el.jobsPagination.classList.toggle('hidden', state.jobsTotal <= jobPageSize);
+  el.newerJobs.disabled = state.jobsOffset === 0;
+  el.olderJobs.disabled = state.jobsOffset + jobPageSize >= state.jobsTotal;
   if (!state.jobs.length) {
     el.jobsList.className = 'jobs-list empty';
     el.jobsList.textContent = 'No transcription jobs yet';
@@ -1248,7 +1276,13 @@ function renderJobs() {
       state.transcript = null;
       renderJobs();
       const selected = state.jobs.find(job => job.id === state.selectedId);
-      if (selected) await renderDetail(selected);
+      if (selected) {
+        try {
+          await renderSelectedJob(selected);
+        } catch (error) {
+          toast(`Could not load job: ${error.message}`, 'error');
+        }
+      }
     });
   }
 }
@@ -1494,6 +1528,10 @@ async function selectABSItem(itemID, button) {
   try {
     const item = await api(itemPath, { signal: request.signal });
     if (request.signal.aborted) return;
+    item.item_id = item.id;
+    item.paired_ebook_id = item.ebook_pair?.ebook_item_id;
+    item.paired_ebook_title = item.ebook_pair?.ebook_title;
+    item.pair_manual = item.ebook_pair?.manual;
     state.abs.selectedItem = item;
     const filePreview = (item.audio_files || []).slice(0, 8).map(file => `<div>• ${escapeHtml(file.filename)} · ${formatDuration(file.duration)}</div>`).join('');
     const more = (item.audio_files || []).length > 8 ? `<div>… ${item.audio_files.length - 8} more files</div>` : '';
@@ -1504,7 +1542,7 @@ async function selectABSItem(itemID, button) {
           <strong>${escapeHtml(item.title || 'Untitled')}</strong><br>
           ${escapeHtml(item.author || 'Unknown author')} · ${formatDuration(item.duration)}<br>
           ${item.num_audio_files || item.audio_files?.length || 0} audio files · ${item.chapter_count || 0} existing ABS chapters
-          ${item.has_ebook || item.ebook ? '<div>Attached ebook available</div>' : ''}
+          <div class="abs-ebook-pair"></div>
           <div class="abs-epub-match" role="status"></div>
         </div>
       </div>
@@ -1516,6 +1554,7 @@ async function selectABSItem(itemID, button) {
     el.absTranscribe.classList.remove('hidden');
     el.absTranscribe.disabled = false;
     if (item.num_audio_files || item.audio_files?.length) {
+      renderABSBookPair(item);
       const epub = el.absItemDetail.querySelector('.abs-epub-match');
       epub.textContent = 'Searching Audiobookshelf for a matching EPUB…';
       try {
@@ -1524,6 +1563,16 @@ async function selectABSItem(itemID, button) {
         if (result.match) {
           const { title, author, library } = result.match;
           epub.textContent = `EPUB match · ${title}${author ? ` by ${author}` : ''} · ${library}`;
+          const use = document.createElement('button');
+          use.type = 'button';
+          use.className = 'ghost';
+          use.textContent = 'Use this EPUB';
+          use.addEventListener('click', async () => {
+            use.disabled = true;
+            await setPair(item, result.match);
+            use.disabled = false;
+          });
+          epub.append(' ', use);
         } else {
           epub.textContent = result.status === 'ambiguous' ? 'Multiple equally close EPUB matches' : 'No matching EPUB found';
         }
@@ -1535,6 +1584,27 @@ async function selectABSItem(itemID, button) {
     if (request.signal.aborted) return;
     el.absItemDetail.textContent = error.message;
   }
+}
+
+function renderABSBookPair(item) {
+  const summary = el.absItemDetail.querySelector('.abs-ebook-pair');
+  if (!summary) return;
+  const attachedEPUB = /\.epub$/i.test(item.ebook?.filename || '');
+  if (item.pair_manual && item.paired_ebook_id) {
+    summary.textContent = `Confirmed EPUB · ${item.paired_ebook_title || item.paired_ebook_id}`;
+  } else if (attachedEPUB) {
+    summary.textContent = 'Using the attached EPUB for correction';
+  } else if (item.paired_ebook_id) {
+    summary.textContent = `Paired EPUB · ${item.paired_ebook_title || item.paired_ebook_id}`;
+  } else {
+    summary.textContent = 'Choose an EPUB to enable vocabulary correction.';
+  }
+  const choose = document.createElement('button');
+  choose.type = 'button';
+  choose.className = 'ghost';
+  choose.textContent = item.paired_ebook_id ? 'Change EPUB' : 'Choose EPUB';
+  choose.addEventListener('click', () => openPairPicker(item));
+  summary.append(' ', choose);
 }
 
 async function transcribeSelectedABSItem() {
@@ -1882,6 +1952,13 @@ function wireEvents() {
   });
   el.absTranscribe.addEventListener('click', transcribeSelectedABSItem);
   el.refreshButton.addEventListener('click', refreshJobs);
+  for (const [button, direction] of [[el.newerJobs, -1], [el.olderJobs, 1]]) {
+    button.addEventListener('click', () => {
+      if (state.refreshing) return;
+      state.jobsOffset += direction * jobPageSize;
+      pollTick();
+    });
+  }
   el.settingsForm.addEventListener('submit', event => event.preventDefault());
   el.settingsSave.addEventListener('click', saveSettings);
   el.settingsDiscard.addEventListener('click', () => {

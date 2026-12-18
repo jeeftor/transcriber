@@ -11,7 +11,7 @@ This is especially valuable for fantasy and science-fiction audiobooks containin
 
 ## EP-1: EPUB acquisition
 
-When an Audiobookshelf item has a backing ebook file, the server may download or directly read that file using the same integration rules as audio files.
+Correction uses an explicit manual EPUB pairing first, then an attached EPUB, then an automatic pairing. The Audiobookshelf selection screen can confirm a live match or choose an override from the scanned catalog. Transcriber prefers a validated local read and otherwise downloads the EPUB into a temporary job file with a 300 MiB limit.
 
 EPUB parsing failure shall never block ordinary transcription.
 

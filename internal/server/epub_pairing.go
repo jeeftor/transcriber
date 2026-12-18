@@ -63,8 +63,8 @@ func ensureEbookSchema(db *sql.DB) error {
 }
 
 // recordEbook upserts one ebook-only item during scanning.
-func (s *Scanner) recordEbook(library abs.Library, item *abs.LibraryItem, format, filename, serverPath string) error {
-	_, err := s.db.Exec(`
+func recordEbook(db *sql.DB, library abs.Library, item *abs.LibraryItem, format, filename, serverPath string) error {
+	_, err := db.Exec(`
 		INSERT INTO ebook_items(item_id, library_id, library_name, title, author, format, filename, server_path, last_scan)
 		VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(item_id) DO UPDATE SET
@@ -258,6 +258,25 @@ func (s *Store) PairForItem(audioItemID string) (*EbookPair, error) {
 	return &pair, nil
 }
 
+func (s *Store) inventoryPairs() (map[string]EbookPair, error) {
+	rows, err := s.db.Query(`
+		SELECT p.audio_item_id, p.ebook_item_id, COALESCE(p.confidence,0), COALESCE(p.manual,0), COALESCE(e.title,'')
+		FROM ebook_pairs p JOIN ebook_items e ON e.item_id=p.ebook_item_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	pairs := make(map[string]EbookPair)
+	for rows.Next() {
+		var pair EbookPair
+		if err := rows.Scan(&pair.AudioItemID, &pair.EbookItemID, &pair.Confidence, &pair.Manual, &pair.EbookTitle); err != nil {
+			return nil, err
+		}
+		pairs[pair.AudioItemID] = pair
+	}
+	return pairs, rows.Err()
+}
+
 // SetManualPair records or clears a human-chosen pairing.
 func (s *Store) SetManualPair(audioItemID, ebookItemID string) error {
 	if ebookItemID == "" {
@@ -265,7 +284,7 @@ func (s *Store) SetManualPair(audioItemID, ebookItemID string) error {
 		return err
 	}
 	var exists int
-	if err := s.db.QueryRow(`SELECT COUNT(1) FROM ebook_items WHERE item_id=?`, ebookItemID).Scan(&exists); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(1) FROM ebook_items WHERE item_id=? AND lower(format)='epub'`, ebookItemID).Scan(&exists); err != nil {
 		return err
 	}
 	if exists == 0 {

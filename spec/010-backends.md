@@ -34,7 +34,7 @@ Configuration for each backend shall include:
 - priority or scheduling weight
 - static capability overrides
 
-Environment-only configuration is acceptable for simple deployments, but the design shall not prevent a future `backends.json` or database-backed configuration. Current implementation supports `LEMONADE_URLS` as a comma-separated list with shared default model/API key, round-robin job assignment, and per-job backend recording.
+Simple deployments configure a comma-separated endpoint list with a shared default model and credential. The pool exposes current health, capacity, and workload counters. Job events record the backend used for individual chunks.
 
 ### BE-2: Explicit capabilities — specified
 
@@ -71,7 +71,7 @@ Current implementation exposes aggregate health for all configured backends. Sch
 
 The scheduler shall select an enabled, healthy backend that satisfies the job capability requirements.
 
-Current implementation is simple round-robin across configured backends; jobs with multiple files remain pinned to the selected backend for that processing attempt. The target policy should account for:
+The current pool prefers healthy backends with available capacity and reserves slots atomically. The target policy should account for:
 
 - current in-flight operations per backend
 - configured concurrency capacity

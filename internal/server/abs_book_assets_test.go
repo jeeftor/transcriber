@@ -7,11 +7,76 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
+
+func TestConfirmEPUBUsesAudiobookshelfDownloadForCorrection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book.epub")
+	writeTestEPUB(t, path, "Kivrin walked. Kivrin talked. Kivrin listened.")
+	ebook, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/items/audio":
+			_ = json.NewEncoder(w).Encode(abs.LibraryItem{ID: "audio", LibraryID: "audio-lib", Media: abs.Media{AudioFiles: []abs.AudioFile{{Index: 1}}}})
+		case "/api/items/ebook":
+			_ = json.NewEncoder(w).Encode(abs.LibraryItem{ID: "ebook", LibraryID: "ebook-lib", Media: abs.Media{
+				Metadata: abs.Metadata{Title: "Doomsday Book"}, EbookFile: &abs.EbookFile{LibraryFile: abs.LibraryFile{
+					Ino: "epub-ino", Metadata: abs.FileMetadata{Filename: "book.epub", Size: int64(len(ebook))},
+				}},
+			}})
+		case "/api/items/ebook/file/epub-ino":
+			_, _ = w.Write(ebook)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer backend.Close()
+	client, err := abs.NewClient(backend.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t)
+	manager := NewManager(store, nil, 1, time.Hour, true)
+	manager.SetABSClient(client)
+	api := NewServer(manager, nil, Config{ABSClient: client}).Routes()
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/abs/items/audio/epub-match", strings.NewReader(`{"ebook_item_id":"ebook"}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("confirmation status %d: %s", w.Code, w.Body)
+	}
+	pair, err := store.PairForItem("audio")
+	if err != nil || !pair.Manual || pair.EbookItemID != "ebook" {
+		t.Fatalf("pair = %+v, err = %v", pair, err)
+	}
+	id, dir, err := manager.AllocateJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := Job{ID: id, Status: StatusComplete, ABS: &ABSJobSource{ItemID: "audio"}, Files: []AudioFile{{Name: "book.mp3"}}}
+	if err := store.Add(&job); err != nil {
+		t.Fatal(err)
+	}
+	merged := transcribe.Transcript{Segments: []transcribe.Segment{{Start: 0, End: 2, Text: "kivrin walked"}}, Duration: 2}
+	if err := writeTranscriptOutputs(dir, merged, []transcribe.Transcript{merged}, job.Files, true); err != nil {
+		t.Fatal(err)
+	}
+	if result := manager.applyEbookCorrection(t.Context(), id, merged, []transcribe.Transcript{merged}, &job); result == nil || result.TotalFixed == 0 {
+		t.Fatalf("downloaded EPUB correction = %+v", result)
+	}
+	if result := manager.currentCorrection(t.Context(), job); result == nil || result.EbookItemID != "ebook" {
+		t.Fatalf("confirmed correction set = %+v", result)
+	}
+}
 
 func TestABSEPUBLookup(t *testing.T) {
 	const title = "Doomsday Book"

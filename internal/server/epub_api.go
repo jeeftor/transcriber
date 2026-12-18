@@ -49,6 +49,8 @@ func (s *Server) handleSetPair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
 		return
 	}
+	s.manager.correctionMu.Lock()
+	defer s.manager.correctionMu.Unlock()
 	if err := s.manager.Store().SetManualPair(r.PathValue("id"), request.EbookItemID); err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return

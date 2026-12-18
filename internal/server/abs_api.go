@@ -53,6 +53,7 @@ type absItemDetail struct {
 	AudioFiles   []absAudioFilePublic   `json:"audio_files"`
 	LibraryFiles []absLibraryFilePublic `json:"library_files,omitempty"`
 	Ebook        *absLibraryFilePublic  `json:"ebook,omitempty"`
+	EbookPair    *EbookPair             `json:"ebook_pair,omitempty"`
 	ChapterCount int                    `json:"chapter_count,omitempty"`
 }
 
@@ -220,6 +221,11 @@ func (s *Server) handleABSItem(w http.ResponseWriter, r *http.Request) {
 	if item.Media.EbookFile != nil {
 		ebook := publicLibraryFile(item.Media.EbookFile.Ino, item.Media.EbookFile.FileType, item.Media.EbookFile.Metadata)
 		detail.Ebook = &ebook
+	}
+	if s.manager != nil {
+		if pair, err := s.manager.Store().PairForItem(item.ID); err == nil && pair.EbookItemID != "" {
+			detail.EbookPair = pair
+		}
 	}
 	writeJSON(w, http.StatusOK, detail)
 }

@@ -11,12 +11,12 @@ Greenfield Go + dependency-free JavaScript transcript server. It accepts one or 
 - `make inventory-build` — build `./transcriber-inventory` for read-only Audiobookshelf transcript coverage scans.
 - `make docker-build` — build image `transcriber-server:local`.
 - `make hygiene` — scan tracked/untracked non-ignored files and all reachable git history for private deployment details.
-- `make container-smoke` — build and smoke-test the read-only scratch container with disposable volumes.
+- `make container-smoke` — build and smoke-test the read-only Alpine container with disposable volumes.
 - `go vet ./...` — expected clean.
 
 ## Spec-driven development
 
-This repository uses spec-driven development. `spec/000-master.md` is the master specification and links to focused specs for backends, pipeline, API, UI, deployment, chapters, and milestones. Update the relevant spec before or alongside significant behavior changes. Multi-backend server support is a required architectural direction captured in `spec/010-backends.md`. The current implementation supports multiple comma-separated Lemonade URLs with round-robin job assignment, but full capability/health/capacity-aware scheduling remains future work.
+This repository uses spec-driven development. `spec/000-master.md` is the master specification and links to focused specs for backends, pipeline, API, UI, deployment, chapters, and milestones. Update the relevant spec before or alongside significant behavior changes. `spec/010-backends.md` describes the health- and capacity-aware pool, shared model and credential defaults, and planned capability-aware routing.
 
 ## Runtime configuration
 
