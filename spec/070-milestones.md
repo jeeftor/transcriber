@@ -142,7 +142,7 @@ Acceptance criteria:
 
 ## Milestone 5 — inventory and nightly automation
 
-Status: partial — manual read-only inventory scanning is implemented by `transcriber-inventory`; server-side inventory state, scheduling, and automatic publishing are not
+Status: implemented — server-side SQLite-backed coverage inventory with scan/status API, coverage browser UI with batch transcribe, per-item exclusion, nightly scheduler with conservative backoff, concurrency and jobs-per-hour rate limits, failure cooldown, and optional bounded auto-publishing
 
 Scope:
 
@@ -161,7 +161,7 @@ Acceptance criteria:
 
 ## Milestone 6 — chapter detection, review, and Audiobookshelf upload
 
-Status: partial — heuristic transcript chapter-candidate detection exists as an independent tested package; review/edit UI, exports, and Audiobookshelf upload remain specified
+Status: substantially implemented — cue-sheet evidence parsing (continuous-timeline timestamps), heuristic transcript candidates with corroboration confidence, automatic detection after transcription plus on-demand re-detection, chapters review panel in job detail UI, and explicit Audiobookshelf chapter upload with backup of existing chapters. Live-validated: 42 cue-derived chapters on a 26.5-hour book. Remaining specified follow-on: editing chapter timestamps/titles in the review UI before upload, and legacy `.chapters` file export
 
 Scope:
 
@@ -173,7 +173,7 @@ Scope:
 
 ## Milestone 7 — EPUB-assisted correction and alignment
 
-Status: partial — dependency-free EPUB parsing and Unicode-aware vocabulary/proper-noun extraction exist as an independent tested package; server integration, transcript correction, chapter evidence integration, and media overlays remain specified
+Status: substantially implemented — EPUB parsing/vocabulary extraction, cross-library pairing with confidence scoring and manual-override protection, vocabulary-driven transcript correction with conservative safety model (live-validated: 3,239 high-quality replacements on a 26.5-hour book), corrected sidecar artifacts preferred at publish, corrections audit JSON, and corrections review UI. Remaining specified future work: segment-level alignment and EPUB3 Media Overlay generation
 
 Scope:
 
@@ -184,7 +184,7 @@ Scope:
 
 ## Milestone 8 — scaling and long-book optimization
 
-Status: specified
+Status: partial — parallel chunk transcription across backends (implemented, `chunking.concurrency`) and duration-weighted client-side ETA estimation (implemented) are done; capacity-aware scheduling and retention/cleanup policies remain specified
 
 Possible scope:
 

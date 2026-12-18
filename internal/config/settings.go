@@ -48,6 +48,7 @@ type AutomationFileConfig struct {
 	Enabled           bool   `yaml:"enabled" json:"enabled"`
 	ScanInterval      string `yaml:"scan_interval" json:"scan_interval"`
 	MaxConcurrentJobs int    `yaml:"max_concurrent_jobs" json:"max_concurrent_jobs"`
+	MaxJobsPerHour    int    `yaml:"max_jobs_per_hour" json:"max_jobs_per_hour"`
 	MaxAttempts       int    `yaml:"max_attempts" json:"max_attempts"`
 	FailureCooldown   string `yaml:"failure_cooldown" json:"failure_cooldown"`
 	AutoPublish       bool   `yaml:"auto_publish" json:"auto_publish"`
@@ -124,6 +125,7 @@ var fieldDefs = []fieldDef{
 	{Path: "automation.enabled", Section: "Nightly automation", Label: "Automation enabled", Type: "bool", Env: []string{"AUTOMATION_ENABLED"}, Help: "Opt-in conservative automation: periodically scan library coverage and transcribe missing books, shortest first. Requires Audiobookshelf configuration."},
 	{Path: "automation.scan_interval", Section: "Nightly automation", Label: "Scan interval", Type: "duration", Env: []string{"AUTOMATION_SCAN_INTERVAL"}, Help: "How often library coverage is rescanned, for example 24h."},
 	{Path: "automation.max_concurrent_jobs", Section: "Nightly automation", Label: "Max concurrent automated jobs", Type: "int", Env: []string{"AUTOMATION_MAX_JOBS"}, Help: "How many automation-created transcription jobs may run at once. Keep at 1 for a single Whisper backend."},
+	{Path: "automation.max_jobs_per_hour", Section: "Nightly automation", Label: "Max jobs started per hour", Type: "int", Env: []string{"AUTOMATION_MAX_JOBS_PER_HOUR"}, Help: "Hard rate limit on automation-created jobs per rolling hour, regardless of concurrency. Zero means unlimited. Protects the backend from long overnight queues."},
 	{Path: "automation.max_attempts", Section: "Nightly automation", Label: "Max attempts per book", Type: "int", Env: []string{"AUTOMATION_MAX_ATTEMPTS"}, Help: "Automatic attempts before a book is left alone. Manual transcription is always still possible."},
 	{Path: "automation.failure_cooldown", Section: "Nightly automation", Label: "Failure cooldown", Type: "duration", Env: []string{"AUTOMATION_FAILURE_COOLDOWN"}, Help: "How long a failed book waits before automation retries it, for example 24h."},
 	{Path: "automation.auto_publish", Section: "Nightly automation", Label: "Auto-publish sidecars", Type: "bool", Env: []string{"AUTOMATION_AUTO_PUBLISH"}, Help: "Automatically publish VTT/SRT sidecars for automation-completed jobs. Never overwrites existing sidecars; requires validated library roots."},

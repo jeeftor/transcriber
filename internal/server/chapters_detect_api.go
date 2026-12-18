@@ -126,3 +126,19 @@ func (s *Server) handleCorrectJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(data)
 }
+
+// handleGetCorrections returns the correction artifact for review.
+func (s *Server) handleGetCorrections(w http.ResponseWriter, r *http.Request) {
+	job, err := s.manager.Store().Get(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(s.manager.Store().JobDir(job.ID), "corrections.json"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, errors.New("no corrections for this job"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}

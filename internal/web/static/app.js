@@ -83,6 +83,10 @@ const el = {
   chaptersList: document.getElementById('chaptersList'),
   chaptersUpload: document.getElementById('chaptersUpload'),
   chaptersDetect: document.getElementById('chaptersDetect'),
+  correctionsPanel: document.getElementById('correctionsPanel'),
+  correctionsMeta: document.getElementById('correctionsMeta'),
+  correctionsList: document.getElementById('correctionsList'),
+  correctionsRun: document.getElementById('correctionsRun'),
   chaptersStatus: document.getElementById('chaptersStatus'),
   emptyDetail: document.getElementById('emptyDetail'),
   jobDetail: document.getElementById('jobDetail'),
@@ -259,6 +263,78 @@ function setWorkflow(workflow, updateHash = true) {
 }
 
 
+
+
+async function loadCorrections(job) {
+  el.correctionsPanel.classList.add('hidden');
+  el.correctionsRun.classList.add('hidden');
+  el.correctionsList.innerHTML = '';
+  if (!job || job.status !== 'complete' || !job.abs) return;
+  // The run button is available for any complete ABS job; pairing decides
+  // whether correction actually does anything.
+  el.correctionsRun.classList.remove('hidden');
+  if (!job.correction_count) {
+    el.correctionsPanel.classList.remove('hidden');
+    el.correctionsMeta.textContent = 'not run yet';
+    return;
+  }
+  try {
+    const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/corrections`);
+    renderCorrections(artifact);
+  } catch (error) {
+    if (!/404|not found/i.test(error.message)) {
+      el.correctionsMeta.textContent = `corrections unavailable: ${error.message}`;
+    }
+  }
+}
+
+function renderCorrections(artifact) {
+  el.correctionsPanel.classList.remove('hidden');
+  const corrections = artifact.corrections || [];
+  el.correctionsMeta.textContent = `${artifact.total_replacements} replacements · ${corrections.length} distinct · ${artifact.vocabulary_terms} vocabulary terms`;
+  el.correctionsList.innerHTML = '';
+  const sorted = [...corrections].sort((a, b) => b.count - a.count);
+  const shown = sorted.slice(0, 60);
+  for (const correction of shown) {
+    const row = document.createElement('div');
+    row.className = 'correction-row';
+    const count = document.createElement('span');
+    count.className = 'correction-count';
+    count.textContent = `${correction.count}×`;
+    const change = document.createElement('span');
+    change.className = 'correction-change';
+    change.textContent = `${correction.before} → ${correction.after}`;
+    const kind = document.createElement('span');
+    kind.className = 'correction-kind';
+    kind.textContent = correction.kind;
+    row.appendChild(count);
+    row.appendChild(change);
+    row.appendChild(kind);
+    el.correctionsList.appendChild(row);
+  }
+  if (sorted.length > shown.length) {
+    const more = document.createElement('div');
+    more.className = 'correction-row correction-more';
+    more.textContent = `… and ${sorted.length - shown.length} more distinct corrections`;
+    el.correctionsList.appendChild(more);
+  }
+}
+
+async function runCorrection(job) {
+  el.correctionsRun.disabled = true;
+  el.correctionsMeta.textContent = 'running correction (large books take a moment)…';
+  try {
+    const result = await api(`/api/jobs/${encodeURIComponent(job.id)}/correct`, { method: 'POST' });
+    if (result && result.corrections && result.corrections.length > 0) {
+      renderCorrections(result);
+    } else {
+      el.correctionsMeta.textContent = 'no corrections applied — no backing ebook paired, or vocabulary already correct';
+    }
+  } catch (error) {
+    el.correctionsMeta.textContent = `correction failed: ${error.message}`;
+  }
+  el.correctionsRun.disabled = false;
+}
 
 function formatChapterTime(seconds) {
   const total = Math.round(seconds);
@@ -821,11 +897,41 @@ function renderJobs() {
   }
 }
 
+function estimateETA(job) {
+  if (!job || job.status !== 'running' || !job.started_at) return null;
+  const elapsed = (Date.now() - new Date(job.started_at).getTime()) / 1000;
+  if (elapsed < 5) return null;
+  let done = 0;
+  let total = 0;
+  for (const file of job.files || []) {
+    const weight = file.duration || 0;
+    if (weight <= 0) continue;
+    total += weight;
+    if (file.status === 'complete') {
+      done += weight;
+    } else if (file.status === 'running') {
+      if (file.chunk_count) {
+        done += weight * Math.min(1, (file.completed_chunks || 0) / file.chunk_count);
+      } else {
+        done += weight * 0.5;
+      }
+    }
+  }
+  if (total <= 0 || done <= 0) return null;
+  const fraction = done / total;
+  if (fraction <= 0.005) return null;
+  const remaining = elapsed * (1 - fraction) / fraction;
+  return { remaining, percent: Math.round(fraction * 100) };
+}
+
 function renderJobEvents(job) {
   const events = Array.isArray(job.events) ? job.events : [];
   if (job.status === 'running' && job.started_at) {
     const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000));
-    el.activityMeta.textContent = `running for ${formatDuration(seconds)}`;
+    const eta = estimateETA(job);
+    el.activityMeta.textContent = eta
+      ? `running for ${formatDuration(seconds)} · ~${eta.percent}% · ETA ${formatDuration(Math.round(eta.remaining))}`
+      : `running for ${formatDuration(seconds)}`;
   } else if (job.started_at && job.completed_at) {
     const seconds = Math.max(0, Math.floor((new Date(job.completed_at) - new Date(job.started_at)) / 1000));
     el.activityMeta.textContent = `took ${formatDuration(seconds)}`;
@@ -852,6 +958,7 @@ async function renderDetail(job) {
   el.jobDetail.classList.remove('hidden');
   el.inventoryPanel.classList.add('hidden');
   loadChapters(job);
+  loadCorrections(job);
   el.detailTitle.textContent = job.name;
   el.detailSubtitle.textContent = `created ${formatDate(job.created_at)} · ${job.id}`;
   el.detailStatus.textContent = job.status;
@@ -1309,6 +1416,7 @@ function wireEvents() {
   el.inventoryTranscribeSelected.addEventListener('click', batchTranscribeSelected);
   el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
   el.chaptersDetect.addEventListener('click', () => { if (state.chaptersJob) detectChapters(state.chaptersJob); });
+  el.correctionsRun.addEventListener('click', () => { if (state.chaptersJob) runCorrection(state.chaptersJob); });
   el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
   el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
   window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));

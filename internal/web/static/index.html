@@ -228,6 +228,18 @@
           <p class="hint">Play the original audio while the current transcript segment is highlighted. Click a transcript line to seek.</p>
         </div>
 
+        <section id="correctionsPanel" class="chapters-panel hidden" aria-labelledby="correctionsHeading">
+          <div class="section-heading">
+            <h3 id="correctionsHeading">EPUB corrections</h3>
+            <span id="correctionsMeta"></span>
+          </div>
+          <p class="hint">Conservative vocabulary corrections from the backing ebook. Pristine artifacts are unchanged; corrected sidecars are preferred at publish time. Every replacement is auditable here.</p>
+          <div id="correctionsList" class="corrections-list"></div>
+          <div class="job-actions">
+            <button id="correctionsRun" class="ghost hidden">run correction</button>
+          </div>
+        </section>
+
         <section id="chaptersPanel" class="chapters-panel hidden" aria-labelledby="chaptersHeading">
           <div class="section-heading">
             <h3 id="chaptersHeading">Chapters</h3>

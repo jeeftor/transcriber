@@ -162,6 +162,7 @@ func main() {
 			Enabled:           true,
 			ScanInterval:      scanInterval,
 			MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
+			MaxJobsPerHour:    cfg.Automation.MaxJobsPerHour,
 			MaxAttempts:       cfg.Automation.MaxAttempts,
 			FailureCooldown:   cooldown,
 			AutoPublish:       cfg.Automation.AutoPublish,

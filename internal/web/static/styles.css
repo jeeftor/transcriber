@@ -587,3 +587,35 @@ button.segment.active time { color: var(--good); }
   font-size: 14px;
   line-height: 1.4;
 }
+
+/* Corrections review */
+.corrections-list {
+  margin-top: 8px;
+  border: 1px solid #1d2432;
+  border-radius: 8px;
+  overflow: hidden;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.correction-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border-bottom: 1px solid #1d2432;
+  font-size: 13px;
+}
+.correction-row:last-child { border-bottom: none; }
+.correction-count {
+  font-family: monospace;
+  color: #8ab4e0;
+  font-size: 12px;
+  min-width: 44px;
+  text-align: right;
+}
+.correction-change { color: #d7e1f2; flex: 1; }
+.correction-kind {
+  font-size: 11px;
+  color: #7d8ea8;
+}
+.correction-more { color: #7d8ea8; justify-content: center; }

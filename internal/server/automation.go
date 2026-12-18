@@ -12,6 +12,7 @@ type AutomationConfig struct {
 	Enabled           bool
 	ScanInterval      time.Duration
 	MaxConcurrentJobs int
+	MaxJobsPerHour    int
 	MaxAttempts       int
 	FailureCooldown   time.Duration
 	AutoPublish       bool
@@ -123,6 +124,21 @@ func (s *Scheduler) maybeRescan(ctx context.Context, store *Store) {
 	}
 }
 
+
+// automationJobsStartedSince counts automation-created jobs in the rolling
+// window using the indexed created_at column. The automation flag lives in the
+// JSON document, extracted with SQLite's built-in JSON1 extension.
+func automationJobsStartedSince(store *Store, since time.Time) int {
+	var count int
+	row := store.DB().QueryRow(
+		`SELECT COUNT(*) FROM jobs WHERE created_at >= ? AND json_extract(data,'$.automation') = 1`,
+		since.Unix())
+	if err := row.Scan(&count); err != nil {
+		return 0
+	}
+	return count
+}
+
 // enqueueCandidates fills available automation capacity with the shortest
 // uncovered books. It never runs while a scan is in flight because coverage
 // rows are being rewritten underneath it.
@@ -139,6 +155,16 @@ func (s *Scheduler) enqueueCandidates(ctx context.Context, store *Store) {
 	capacity := s.config.MaxConcurrentJobs - active
 	if capacity <= 0 {
 		return
+	}
+	if s.config.MaxJobsPerHour > 0 {
+		recent := automationJobsStartedSince(store, time.Now().Add(-time.Hour))
+		hourlyCapacity := s.config.MaxJobsPerHour - recent
+		if hourlyCapacity < capacity {
+			capacity = hourlyCapacity
+		}
+		if capacity <= 0 {
+			return
+		}
 	}
 	candidates, err := store.AutomationCandidates(s.config.MaxAttempts, s.config.FailureCooldown, capacity+10)
 	if err != nil {

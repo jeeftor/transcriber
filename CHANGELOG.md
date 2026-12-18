@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Corrections review UI: job detail now shows the EPUB correction report — total replacements, per-distinct-change frequency table, vocabulary size — with a run-correction action for any completed ABS job.
+- ETA estimation for running jobs: duration-weighted progress (chunk-aware) drives a percent-complete and remaining-time estimate in the activity header.
+- `automation.max_jobs_per_hour`: rolling-window rate limit on automation-created jobs, enforced through the indexed jobs table with JSON extraction; completes the Milestone 5 acceptance criteria.
+- Milestone spec statuses updated to reflect the implemented state.
+
 ## 0.8.0
 
 - EPUB vocabulary correction for paired jobs: after transcription (or on demand via `POST /api/jobs/{id}/correct`), the backing ebook is parsed, its proper-noun vocabulary extracted, and the transcript conservatively corrected. Validated live on the 26.5-hour Doomsday Book: 3,239 replacements in 15 seconds — ASR mishearings like `Kevrin`/`Kivran`/`Kivrim`→`Kivrin` and `Donworthy`→`Dunworthy`, canonical medieval spellings (`Rosamund`→`Rosemund`), and title casing (`the Black Death`→`The Black Death`).
