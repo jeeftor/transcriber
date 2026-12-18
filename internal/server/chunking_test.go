@@ -224,12 +224,42 @@ func TestChunkedTranscriptionEndToEnd(t *testing.T) {
 	}
 	resumeEvent := false
 	for _, event := range resumed.Events {
-		if event.Stage == "chunk-resume" {
+		if event.Stage == "resume" {
 			resumeEvent = true
 		}
 	}
 	if !resumeEvent {
-		t.Errorf("resumed job lacks chunk-resume event")
+		t.Errorf("resumed job lacks part-level resume event")
+	}
+
+	// Chunk-level resume underneath part-level: destroy the part artifacts
+	// (simulating a crash after chunks completed but before the merged part
+	// was written) and retry again. Chunk artifacts must still be reused —
+	// zero additional backend requests — now via the chunk-resume path.
+	for _, name := range []string{"001.json", "001.fingerprint"} {
+		if err := os.Remove(filepath.Join(jobDir, "parts", name)); err != nil {
+			t.Fatalf("remove part artifact: %v", err)
+		}
+	}
+	if err := manager.Retry(jobID); err != nil {
+		t.Fatalf("Retry after part loss: %v", err)
+	}
+	waitForJobStatus(t, store, jobID, StatusComplete)
+	if int(requests.Load()) != len(manifest.Chunks) {
+		t.Fatalf("chunk-resume retry made %d total backend requests, want %d (all chunks reused)", requests.Load(), len(manifest.Chunks))
+	}
+	chunkResumed, err := store.Get(jobID)
+	if err != nil {
+		t.Fatalf("Get chunk-resumed: %v", err)
+	}
+	chunkResumeEvent := false
+	for _, event := range chunkResumed.Events {
+		if event.Stage == "chunk-resume" {
+			chunkResumeEvent = true
+		}
+	}
+	if !chunkResumeEvent {
+		t.Errorf("resumed job lacks chunk-resume event after part artifact loss")
 	}
 }
 

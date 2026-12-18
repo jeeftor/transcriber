@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Manual EPUB pairing UI: coverage rows gain pair/clear actions with a searchable ebook picker (all 600+ cataloged ebooks), wired to the existing pairing API. Books that missed automatic pairing can now be paired from the browser instead of curl.
+- Multi-file resume: retried or restarted jobs now skip files whose completed part artifact validates against the source audio fingerprint (size+mtime), reusing the stored transcript with zero new backend requests. Combined with chunk-level resume, a crash at any point in a multi-file book loses at most one in-flight chunk of work; previously a crash in part 19 of 20 re-transcribed parts 1–18.
+
 ## 0.12.1
 
 - Formatting fix for the v0.12.0 release pipeline (no behavior change).

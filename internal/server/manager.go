@@ -376,7 +376,14 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		}
 		var part transcribe.Transcript
 		var raw []byte
+		reused := false
 		if err == nil {
+			part, raw, reused = m.tryReusePartArtifact(id, index, before)
+			if reused {
+				m.addJobEvent(id, "resume", fmt.Sprintf("reusing completed transcript for file %d of %d (fingerprint match)", index+1, len(job.Files)), index+1, prepared.Name)
+			}
+		}
+		if err == nil && !reused {
 			chunked := false
 			var probeDuration float64
 			probeDuration, chunked = m.shouldChunk(fileCtx, prepared)
@@ -431,11 +438,20 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 			return
 		}
 		partPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.json", index+1))
-		m.addJobEvent(id, "artifact", "writing raw backend response", index+1, audioFile.Name)
-		if err := writeFileAtomic(partPath, raw, 0o644); err != nil {
-			message := redactSensitivePaths(fmt.Errorf("write raw transcript part: %v", err).Error(), m.store.JobDir(id), partPath)
-			m.failJob(id, message)
-			return
+		if !reused {
+			m.addJobEvent(id, "artifact", "writing raw backend response", index+1, audioFile.Name)
+			if err := writeFileAtomic(partPath, raw, 0o644); err != nil {
+				message := redactSensitivePaths(fmt.Errorf("write raw transcript part: %v", err).Error(), m.store.JobDir(id), partPath)
+				m.failJob(id, message)
+				return
+			}
+			// The fingerprint sidecar is the resume contract: it records exactly
+			// which source audio produced this part, so a later crash/retry can
+			// reuse the artifact only when the input is byte-identical in
+			// size+mtime. Written after the artifact itself so a crash between
+			// the two writes degrades to re-transcription, never stale reuse.
+			fingerprintPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.fingerprint", index+1))
+			_ = writeFileAtomic(fingerprintPath, []byte(formatAudioFingerprint(before)), 0o644)
 		}
 
 		parts = append(parts, part)
