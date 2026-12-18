@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- EPUB vocabulary correction for paired jobs: after transcription (or on demand via `POST /api/jobs/{id}/correct`), the backing ebook is parsed, its proper-noun vocabulary extracted, and the transcript conservatively corrected. Validated live on the 26.5-hour Doomsday Book: 3,239 replacements in 15 seconds — ASR mishearings like `Kevrin`/`Kivran`/`Kivrim`→`Kivrin` and `Donworthy`→`Dunworthy`, canonical medieval spellings (`Rosamund`→`Rosemund`), and title casing (`the Black Death`→`The Black Death`).
+- Correction safety model, each rule battle-tested against real output: capitalization-ratio proper-noun test using the book as its own ground-truth corpus (kills sentence-start false positives like `the`→`The`); spelling corrections only for tokens absent from the book entirely; minimum 5-character anchor length; possessives never touched; already-capitalized tokens never re-cased; conjunction-led phrase anchors dropped; longest-match-first with frequency ordering.
+- Corrected artifacts are written alongside pristine ones (`transcript.corrected.*`, per-file `NNN.corrected.vtt/srt`); originals stay byte-identical. Publishing prefers corrected sidecars when present. Every replacement is recorded in `corrections.json` with before/after/count for audit.
+- Ebook acquisition uses direct library paths through the same validated root/mapping rules as audio; correction degrades silently when the ebook is unreadable.
+
 ## 0.7.0
 
 - EPUB cross-library pairing: the inventory scan now catalogs ebook-only items (the separate Books library) and automatically pairs them to audiobooks by normalized title/author matching — bracket/case/series noise tolerant, author-name-order insensitive, with ambiguity and author-mismatch guards. Manual overrides are never overwritten by rescans.

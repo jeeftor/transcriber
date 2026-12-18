@@ -374,11 +374,18 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 // Any failure falls back to API download rather than leaking or trusting an
 // unvalidated path.
 func (s *Server) directAudioPath(serverPath string) string {
-	if serverPath == "" || len(s.config.ABSLibraryRoots) == 0 {
+	return ResolveDirectPath(serverPath, s.config.ABSLibraryRoots, s.config.ABSPathMappings)
+}
+
+// ResolveDirectPath maps an Audiobookshelf server path into Transcriber's
+// local filesystem only when the result is a regular file inside a configured
+// root. Shared by audio import, publishing, and ebook acquisition.
+func ResolveDirectPath(serverPath string, roots []string, mappings []config.PathMapping) string {
+	if serverPath == "" || len(roots) == 0 {
 		return ""
 	}
-	candidate := config.ApplyPathMappings(serverPath, s.config.ABSPathMappings)
-	for _, root := range s.config.ABSLibraryRoots {
+	candidate := config.ApplyPathMappings(serverPath, mappings)
+	for _, root := range roots {
 		if resolved, ok := containedRegularFile(root, candidate); ok {
 			return resolved
 		}

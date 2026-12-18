@@ -228,6 +228,13 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite 
 		}
 
 		artifactPath := filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.%s", index+1, format))
+		// EPUB-corrected sidecars supersede pristine ones when present: every
+		// replacement is recorded in corrections.json and the pristine artifact
+		// remains on disk for audit.
+		correctedPath := filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.corrected.%s", index+1, format))
+		if _, err := os.Stat(correctedPath); err == nil {
+			artifactPath = correctedPath
+		}
 		data, err := os.ReadFile(artifactPath)
 		if err != nil {
 			return nil, fmt.Errorf("read %s artifact: %v", format, redactFilesystemError(err))

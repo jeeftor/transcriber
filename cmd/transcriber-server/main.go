@@ -105,6 +105,9 @@ func main() {
 	}
 	manager := server.NewManager(store, backends, cfg.Server.Workers, transcriptionTimeout, cfg.Transcription.VTTWordTimestamps)
 	manager.SetABSClient(absClient)
+	manager.SetEbookResolver(func(serverPath string) string {
+		return server.ResolveDirectPath(serverPath, cfg.Audiobookshelf.LibraryRoots, cfg.Audiobookshelf.PathMappings)
+	})
 
 	chunkTarget, err := time.ParseDuration(cfg.Transcription.ChunkTargetDuration)
 	if err != nil {

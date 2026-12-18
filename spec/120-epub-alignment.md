@@ -1,6 +1,6 @@
 # EPUB-Assisted Alignment Specification
 
-Status: partial — parsing, vocabulary extraction, cross-library pairing (automatic + manual override) implemented; acquisition during jobs, correction, and alignment remain specified  
+Status: substantially implemented — parsing, vocabulary extraction, cross-library pairing, acquisition during jobs, and conservative correction with corrected artifacts are implemented and live-validated. Segment-level alignment and media overlays remain specified future work  
 Parent: [000-master.md](000-master.md)
 
 ## Purpose

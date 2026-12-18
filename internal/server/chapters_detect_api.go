@@ -87,3 +87,42 @@ func readPartArtifacts(jobDir string, fileCount int) ([]transcribe.Transcript, e
 	}
 	return parts, nil
 }
+
+// handleCorrectJob applies EPUB vocabulary correction to a completed job on
+// demand. Like detection, correction is deterministic and additive: pristine
+// artifacts are never modified, so rerunning is idempotent.
+func (s *Server) handleCorrectJob(w http.ResponseWriter, r *http.Request) {
+	job, err := s.manager.Store().Get(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if job.Status != StatusComplete {
+		writeError(w, http.StatusConflict, errors.New("correction requires a complete job"))
+		return
+	}
+	jobDir := s.manager.Store().JobDir(job.ID)
+	mergedData, err := os.ReadFile(filepath.Join(jobDir, "transcript.json"))
+	if err != nil {
+		writeError(w, http.StatusConflict, errors.New("merged transcript artifact is missing"))
+		return
+	}
+	var merged transcribe.Transcript
+	if err := json.Unmarshal(mergedData, &merged); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("decode merged transcript: %w", err))
+		return
+	}
+	parts, err := readPartArtifacts(jobDir, len(job.Files))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.manager.applyEbookCorrection(r.Context(), job.ID, merged, parts, &job)
+	data, err := os.ReadFile(filepath.Join(jobDir, "corrections.json"))
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "none", "corrections": 0})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}

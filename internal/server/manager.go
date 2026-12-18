@@ -21,6 +21,7 @@ import (
 
 type Manager struct {
 	chunking             ChunkingConfig
+	ebookResolver        func(serverPath string) string
 	store                *Store
 	backends             []Backend
 	absClient            *abs.Client
@@ -90,6 +91,12 @@ func (m *Manager) Wait() {
 
 // SetABSClient configures the optional Audiobookshelf client used to
 // materialize API-backed audio inputs inside workers.
+// SetEbookResolver installs the server-path-to-local-path mapping used for
+// backing ebook acquisition. Nil disables correction.
+func (m *Manager) SetEbookResolver(resolver func(serverPath string) string) {
+	m.ebookResolver = resolver
+}
+
 func (m *Manager) SetABSClient(client *abs.Client) {
 	m.absClient = client
 }
@@ -430,6 +437,7 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 	}
 
 	m.detectJobChapters(jobCtx, id, merged, parts, &job)
+	m.applyEbookCorrection(jobCtx, id, merged, parts, &job)
 
 	completed := time.Now()
 	preview := strings.TrimSpace(merged.Text)

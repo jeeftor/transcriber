@@ -67,6 +67,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}/chapters", s.handleGetChapters)
 	mux.HandleFunc("POST /api/jobs/{id}/chapters/upload", s.handleUploadChapters)
 	mux.HandleFunc("POST /api/jobs/{id}/chapters/detect", s.handleDetectChapters)
+	mux.HandleFunc("POST /api/jobs/{id}/correct", s.handleCorrectJob)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/settings", s.handleSettingsView)
 	mux.HandleFunc("PATCH /api/settings", s.handleSettingsPatch)

@@ -94,6 +94,7 @@ type Job struct {
 	AutomationProcessed bool `json:"automation_processed,omitempty"`
 	ChapterCount        int    `json:"chapter_count,omitempty"`
 	ChapterSource       string `json:"chapter_source,omitempty"`
+	CorrectionCount     int    `json:"correction_count,omitempty"`
 }
 
 var ErrJobNotFound = errors.New("job not found")
