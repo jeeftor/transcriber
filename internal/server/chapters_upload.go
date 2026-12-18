@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"time"
@@ -48,8 +47,8 @@ func validateUploadChapters(entries []chapterUploadEntry, duration float64) erro
 		if entry.End <= entry.Start {
 			return fmt.Errorf("chapter %d end %.2f must exceed start %.2f", index+1, entry.End, entry.Start)
 		}
-		if duration > 0 && entry.Start >= duration+1 {
-			return fmt.Errorf("chapter %d starts beyond the end of the audio", index+1)
+		if duration > 0 && (entry.Start >= duration || entry.End > duration+1) {
+			return fmt.Errorf("chapter %d extends beyond the end of the audio", index+1)
 		}
 		if len([]rune(entry.Title)) > 500 {
 			return fmt.Errorf("chapter %d title exceeds 500 characters", index+1)
@@ -63,6 +62,8 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 	if !s.requireABS(w) {
 		return
 	}
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
 	job, err := s.manager.Store().Get(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
@@ -95,6 +96,16 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
 		return
 	}
+	if err := validateChapterSource(job, item); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	if item.Media.Duration > 0 {
+		if err := validateUploadChapters(request.Chapters, item.Media.Duration); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	backupPayload, err := json.MarshalIndent(map[string]any{
 		"item_id":      job.ABS.ItemID,
 		"backed_up":    time.Now().UTC(),
@@ -106,9 +117,14 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("encode chapter backup: %w", err))
 		return
 	}
-	backupName := fmt.Sprintf("chapters-backup-%d.json", time.Now().Unix())
-	if writeErr := os.WriteFile(filepath.Join(s.manager.Store().JobDir(job.ID), backupName), backupPayload, 0o644); writeErr != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("write chapter backup: %w", writeErr))
+	backupID, err := NewJobID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("could not allocate chapter backup"))
+		return
+	}
+	backupName := fmt.Sprintf("chapters-backup-%d-%s.json", time.Now().Unix(), backupID)
+	if writeErr := writeFileAtomic(filepath.Join(s.manager.Store().JobDir(job.ID), backupName), backupPayload, 0o644); writeErr != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("write chapter backup: %w", redactFilesystemError(writeErr)))
 		return
 	}
 
@@ -131,4 +147,28 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 	}
 	s.manager.addJobEvent(job.ID, "chapters", fmt.Sprintf("uploaded %d reviewed chapters to Audiobookshelf", len(chapters)), 0, "")
 	writeJSON(w, http.StatusOK, map[string]any{"status": "uploaded", "chapters": len(chapters)})
+}
+
+func validateChapterSource(job Job, item *abs.LibraryItem) error {
+	files := make([]abs.AudioFile, 0, len(item.Media.AudioFiles))
+	for _, file := range item.Media.AudioFiles {
+		if !file.Invalid && !file.Exclude {
+			files = append(files, file)
+		}
+	}
+	sortABSFiles(files)
+	changed := errors.New("Audiobookshelf source audio changed since import; transcribe it again")
+	if len(files) != len(job.Files) {
+		return changed
+	}
+	for i, file := range files {
+		source := job.Files[i].Source
+		if source == nil || (source.Ino != "" && source.Ino != file.Ino) ||
+			(source.ServerPath != "" && source.ServerPath != file.Metadata.Path) ||
+			(source.Size > 0 && source.Size != file.Metadata.Size) ||
+			(source.MtimeMs > 0 && source.MtimeMs != file.Metadata.MtimeMs) {
+			return changed
+		}
+	}
+	return nil
 }

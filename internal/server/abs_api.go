@@ -257,23 +257,8 @@ func (s *Server) submitABSItem(ctx context.Context, itemID, model string) (*Job,
 	if len(playableAudioFiles) == 0 {
 		return nil, errors.New("Audiobookshelf item has no playable audio files")
 	}
-	audioFiles := append([]abs.AudioFile(nil), playableAudioFiles...)
-	sort.SliceStable(audioFiles, func(i, j int) bool {
-		left, right := audioFiles[i], audioFiles[j]
-		if left.Index != right.Index {
-			// Positive Audiobookshelf indexes define playback order. Missing or
-			// non-positive values are unknown/inactive metadata and sort after
-			// real tracks rather than before part one.
-			if left.Index <= 0 && right.Index > 0 {
-				return false
-			}
-			if right.Index <= 0 && left.Index > 0 {
-				return true
-			}
-			return left.Index < right.Index
-		}
-		return naturalLess(left.Metadata.Filename, right.Metadata.Filename)
-	})
+	audioFiles := playableAudioFiles
+	sortABSFiles(audioFiles)
 
 	jobID, jobDir, err := s.manager.AllocateJob()
 	if err != nil {
@@ -471,4 +456,23 @@ func publicLibraryFile(ino, fileType string, metadata abs.FileMetadata) absLibra
 		RelPath:  metadata.RelPath,
 		Size:     metadata.Size,
 	}
+}
+
+func sortABSFiles(audioFiles []abs.AudioFile) {
+	sort.SliceStable(audioFiles, func(i, j int) bool {
+		left, right := audioFiles[i], audioFiles[j]
+		if left.Index != right.Index {
+			// Positive Audiobookshelf indexes define playback order. Missing or
+			// non-positive values are unknown/inactive metadata and sort after
+			// real tracks rather than before part one.
+			if left.Index <= 0 && right.Index > 0 {
+				return false
+			}
+			if right.Index <= 0 && left.Index > 0 {
+				return true
+			}
+			return left.Index < right.Index
+		}
+		return naturalLess(left.Metadata.Filename, right.Metadata.Filename)
+	})
 }

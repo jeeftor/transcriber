@@ -7,9 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
-	"strings"
 
 	"github.com/jeeftor/transcriber/internal/transcribe"
 )
@@ -58,26 +55,12 @@ func (s *Server) handleDetectChapters(w http.ResponseWriter, r *http.Request) {
 // part artifact as whole-file transcription, so this is format-neutral.
 func readPartArtifacts(jobDir string, fileCount int) ([]transcribe.Transcript, error) {
 	partsDir := filepath.Join(jobDir, "parts")
-	entries, err := os.ReadDir(partsDir)
-	if err != nil {
-		return nil, fmt.Errorf("read parts: %w", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".json") {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Slice(names, func(i, j int) bool {
-		left, _ := strconv.Atoi(strings.TrimSuffix(names[i], ".json"))
-		right, _ := strconv.Atoi(strings.TrimSuffix(names[j], ".json"))
-		return left < right
-	})
-	parts := make([]transcribe.Transcript, 0, len(names))
-	for _, name := range names {
+	parts := make([]transcribe.Transcript, 0, fileCount)
+	for i := range fileCount {
+		name := fmt.Sprintf("%03d.json", i+1)
 		data, err := os.ReadFile(filepath.Join(partsDir, name))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read transcript part %s: %w", name, redactFilesystemError(err))
 		}
 		var part transcribe.Transcript
 		if err := json.Unmarshal(data, &part); err != nil {
@@ -117,14 +100,12 @@ func (s *Server) handleCorrectJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.manager.applyEbookCorrection(r.Context(), job.ID, merged, parts, &job)
-	data, err := os.ReadFile(filepath.Join(jobDir, "corrections.json"))
-	if err != nil {
+	artifact := s.manager.applyEbookCorrection(r.Context(), job.ID, merged, parts, &job)
+	if artifact == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "none", "corrections": 0})
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(data)
+	writeJSON(w, http.StatusOK, artifact)
 }
 
 // handleGetCorrections returns the correction artifact for review.
@@ -134,11 +115,10 @@ func (s *Server) handleGetCorrections(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(s.manager.Store().JobDir(job.ID), "corrections.json"))
-	if err != nil {
+	artifact := s.manager.currentCorrection(r.Context(), job)
+	if artifact == nil {
 		writeError(w, http.StatusNotFound, errors.New("no corrections for this job"))
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(data)
+	writeJSON(w, http.StatusOK, artifact)
 }

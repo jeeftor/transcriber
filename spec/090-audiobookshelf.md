@@ -72,6 +72,8 @@ Publishing is explicit and user-triggered through `POST /api/jobs/{id}/publish` 
 
 Default publishing includes both `.vtt` and `.srt` because they are small and serve different compatibility needs. VTT is the primary modern/browser-oriented format.
 
+Publishing verifies the current file against recorded source metadata and any direct-read transcription fingerprint. Corrected sidecars are selected only when their complete recorded set matches the current transcript and ebook pairing. Older correction artifacts remain on disk and can be regenerated.
+
 Publishing requires the source audio to be reachable under configured library roots; there is no API-upload publishing path. Publishing never writes merged whole-book transcripts as sidecars for multi-file books because AudioBooth expects file-relative transcripts.
 
 ## ABS-5: API-upload fallback
@@ -93,3 +95,5 @@ Absolute local filesystem paths shall not be exposed through public job API resp
 ## ABS-7: Chapter mutation safety
 
 Chapter update is a destructive metadata replacement operation. Initial implementation shall require explicit user review/confirmation. Before upload, existing Audiobookshelf chapters shall be fetched and preserved as a backup artifact.
+
+Chapter upload compares the current playable files with the job's recorded source metadata and validates chapter intervals against the current media duration when available. Each attempt writes a unique atomic backup. To restore, review the backup's item ID and chapter list, then submit those chapters for that same item through a completed job whose audio still matches.

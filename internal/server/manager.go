@@ -22,6 +22,7 @@ import (
 type Manager struct {
 	chunking             ChunkingConfig
 	ebookResolver        func(serverPath string) string
+	correctionMu         sync.Mutex
 	store                *Store
 	backends             []Backend
 	pool                 *BackendPool
