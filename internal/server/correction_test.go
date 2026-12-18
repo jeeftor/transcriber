@@ -157,4 +157,13 @@ func TestEbookCorrectionEndToEnd(t *testing.T) {
 	if completeJob.CorrectionCount == 0 {
 		t.Fatal("job correction count not recorded")
 	}
+	if manager.currentCorrection(ctx, completeJob) == nil {
+		t.Fatal("complete correction set failed validation")
+	}
+	if err := os.WriteFile(filepath.Join(jobDir, "files", "001.corrected.vtt"), []byte("different correction generation"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if manager.currentCorrection(ctx, completeJob) != nil {
+		t.Fatal("changed sidecar should invalidate the correction set")
+	}
 }

@@ -94,13 +94,16 @@ func (s *Server) publishJobSidecars(ctx context.Context, job Job, formats []stri
 	// automation) cannot interleave overwrite decisions and persisted results.
 	s.publishMu.Lock()
 	defer s.publishMu.Unlock()
+	s.manager.correctionMu.Lock()
+	defer s.manager.correctionMu.Unlock()
+	corrected := s.manager.currentCorrection(ctx, job) != nil
 	results := make([]publishFileResult, 0, len(job.Files))
 	anyWritten := false
 	anyFailed := false
 	var stateError error
 	for index, audioFile := range job.Files {
 		result := publishFileResult{Index: index + 1, Name: audioFile.Name}
-		formatsWritten, err := s.publishOneFile(job, index, formats, overwrite)
+		formatsWritten, err := s.publishOneFile(job, index, formats, overwrite, corrected)
 		if err != nil {
 			// publishOneFile returns formats that were successfully renamed before
 			// the failure. Do not erase that evidence: silently omitting it would
@@ -182,7 +185,7 @@ func normalizePublishFormats(formats []string) ([]string, error) {
 	return result, nil
 }
 
-func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite bool) ([]string, error) {
+func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite, corrected bool) ([]string, error) {
 	if index < 0 || index >= len(job.Files) {
 		return nil, errors.New("invalid file index")
 	}
@@ -193,6 +196,23 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite 
 	audioPath := s.directAudioPath(audioFile.Source.ServerPath)
 	if audioPath == "" {
 		return nil, errors.New("direct library file is unavailable; configure/mount ABS library roots")
+	}
+	fingerprint, err := fingerprintAudioFile(audioPath)
+	if err != nil {
+		return nil, redactFilesystemError(err)
+	}
+	if (audioFile.Source.Size > 0 && audioFile.Source.Size != fingerprint.Size) ||
+		(audioFile.Source.MtimeMs > 0 && audioFile.Source.MtimeMs != fingerprint.ModTime.UnixMilli()) {
+		return nil, errors.New("Audiobookshelf source audio changed since import; transcribe it again")
+	}
+	if audioFile.Path == audioPath {
+		recorded, readErr := os.ReadFile(filepath.Join(s.manager.Store().JobDir(job.ID), "parts", fmt.Sprintf("%03d.fingerprint", index+1)))
+		if readErr == nil && string(recorded) != formatAudioFingerprint(fingerprint) {
+			return nil, errors.New("Audiobookshelf source audio changed since transcription; transcribe it again")
+		}
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return nil, fmt.Errorf("read source fingerprint: %w", redactFilesystemError(readErr))
+		}
 	}
 
 	type pendingWrite struct {
@@ -231,9 +251,8 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite 
 		// EPUB-corrected sidecars supersede pristine ones when present: every
 		// replacement is recorded in corrections.json and the pristine artifact
 		// remains on disk for audit.
-		correctedPath := filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.corrected.%s", index+1, format))
-		if _, err := os.Stat(correctedPath); err == nil {
-			artifactPath = correctedPath
+		if corrected {
+			artifactPath = filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.corrected.%s", index+1, format))
 		}
 		data, err := os.ReadFile(artifactPath)
 		if err != nil {

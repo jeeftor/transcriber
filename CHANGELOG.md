@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1
+
+- Fix chapter and EPUB correction reruns for chunked, multi-file books.
+- Publish corrected sidecars only when the complete correction set matches the current transcript and ebook.
+- Reject changed source audio before publishing and keep unique backups for chapter uploads.
+
 ## 0.14.0
 
 - Selecting a book in Audiobookshelf shows its cover when available.
