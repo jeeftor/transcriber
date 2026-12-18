@@ -336,6 +336,21 @@ async function runCorrection(job) {
   el.correctionsRun.disabled = false;
 }
 
+function parseChapterTime(value) {
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) return parseFloat(trimmed);
+  const parts = trimmed.split(':');
+  if (parts.length < 2 || parts.length > 3) return null;
+  let total = 0;
+  for (const part of parts) {
+    const n = parseFloat(part);
+    if (Number.isNaN(n) || n < 0) return null;
+    total = total * 60 + n;
+  }
+  return total;
+}
+
 function formatChapterTime(seconds) {
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
@@ -380,10 +395,28 @@ function renderChapters(job, artifact) {
     const row = document.createElement('div');
     row.className = 'chapter-row';
 
-    const time = document.createElement('span');
-    time.className = 'chapter-time';
-    time.textContent = formatChapterTime(candidate.start);
-    row.appendChild(time);
+    const timeInput = document.createElement('input');
+    timeInput.className = 'chapter-time-input';
+    timeInput.type = 'text';
+    timeInput.value = formatChapterTime(candidate.start);
+    timeInput.title = 'chapter start time (h:mm:ss or seconds)';
+    timeInput.addEventListener('change', () => {
+      const parsed = parseChapterTime(timeInput.value);
+      if (parsed === null || parsed < 0) {
+        timeInput.value = formatChapterTime(candidate.start);
+        return;
+      }
+      candidate.start = parsed;
+      candidate.edited = true;
+      // End defaults to the next chapter's start at upload; when the user
+      // moves a start past the current end, stretch the end minimally so the
+      // server-side monotonic validation can still pass.
+      if (candidate.end <= candidate.start) {
+        candidate.end = candidate.start + 1;
+      }
+      timeInput.value = formatChapterTime(candidate.start);
+    });
+    row.appendChild(timeInput);
 
     const titleInput = document.createElement('input');
     titleInput.className = 'chapter-title-input';

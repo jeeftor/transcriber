@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Chapter timestamps are now editable in the review UI (`h:mm:ss` or raw seconds), completing the Milestone 6 review/edit acceptance scope alongside the existing title editing, candidate removal, and backup-before-upload flow.
+
 ## 0.9.0
 
 - Corrections review UI: job detail now shows the EPUB correction report — total replacements, per-distinct-change frequency table, vocabulary size — with a run-correction action for any completed ABS job.

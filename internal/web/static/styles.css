@@ -619,3 +619,14 @@ button.segment.active time { color: var(--good); }
   color: #7d8ea8;
 }
 .correction-more { color: #7d8ea8; justify-content: center; }
+
+.chapter-time-input {
+  width: 84px;
+  background: #10151f;
+  border: 1px solid #1d2432;
+  border-radius: 6px;
+  color: #d7e1f2;
+  font-family: monospace;
+  font-size: 12px;
+  padding: 3px 6px;
+}
