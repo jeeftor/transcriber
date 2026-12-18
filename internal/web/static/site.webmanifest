@@ -1,0 +1,16 @@
+{
+  "name": "Transcriber",
+  "short_name": "Transcriber",
+  "description": "Audiobook transcription and transcript sidecar publishing",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "theme_color": "#0e1117",
+  "background_color": "#0e1117",
+  "display": "browser"
+}

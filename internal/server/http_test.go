@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,5 +124,34 @@ func TestFileAudioEndpointRejectsArbitraryPersistedPath(t *testing.T) {
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", response.StatusCode)
+	}
+}
+
+func TestStaticBrandAssetsAreServedWithUsefulTypes(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(NewServer(NewManager(store, nil, 1, time.Second, false), nil, Config{}).Routes())
+	defer server.Close()
+
+	for _, tc := range []struct {
+		path        string
+		contentType string
+	}{
+		{"/favicon.svg", "image/svg+xml"},
+		{"/site.webmanifest", "application/manifest+json"},
+	} {
+		response, err := http.Get(server.URL + tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s status = %d", tc.path, response.StatusCode)
+		}
+		if got := response.Header.Get("Content-Type"); !strings.Contains(got, tc.contentType) {
+			t.Fatalf("%s Content-Type = %q, want %q", tc.path, got, tc.contentType)
+		}
 	}
 }

@@ -69,6 +69,7 @@ func (m *Manager) Start(ctx context.Context) {
 			err := m.store.Update(job.ID, func(j *Job) {
 				j.Status = StatusQueued
 				j.Message = "waiting for worker"
+				appendJobEvent(j, "queued", "requeued after server restart", 0, "")
 				j.Error = ""
 				j.StartedAt = nil
 				for i := range j.Files {
@@ -108,7 +109,32 @@ func (m *Manager) AllocateJob() (string, string, error) {
 	return id, dir, nil
 }
 
+const maxJobEvents = 200
+
+func appendJobEvent(job *Job, stage, message string, fileIndex int, fileName string) {
+	job.Events = append(job.Events, JobEvent{
+		Time:      time.Now(),
+		Stage:     stage,
+		Message:   message,
+		FileIndex: fileIndex,
+		FileName:  fileName,
+	})
+	if len(job.Events) > maxJobEvents {
+		copy(job.Events, job.Events[len(job.Events)-maxJobEvents:])
+		job.Events = job.Events[:maxJobEvents]
+	}
+}
+
+func (m *Manager) addJobEvent(id, stage, message string, fileIndex int, fileName string) {
+	_ = m.store.Update(id, func(j *Job) {
+		appendJobEvent(j, stage, message, fileIndex, fileName)
+	})
+}
+
 func (m *Manager) Submit(job *Job) error {
+	if len(job.Events) == 0 {
+		appendJobEvent(job, "queued", "job queued", 0, "")
+	}
 	if err := m.store.Add(job); err != nil {
 		return err
 	}
@@ -184,6 +210,7 @@ func (m *Manager) Retry(id string) error {
 	if err := m.store.Update(id, func(j *Job) {
 		j.Status = StatusQueued
 		j.Message = "waiting for worker"
+		appendJobEvent(j, "queued", "job retried", 0, "")
 		j.Error = ""
 		j.StartedAt = nil
 		j.CompletedAt = nil
@@ -294,7 +321,8 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		j.CompletedAt = nil
 		j.Error = ""
 		j.CompletedFiles = 0
-		j.Message = fmt.Sprintf("worker %d started", workerNumber)
+		j.Message = fmt.Sprintf("worker %d started on %s", workerNumber, backend.Name)
+		appendJobEvent(j, "started", fmt.Sprintf("worker %d started on %s", workerNumber, backend.Name), 0, "")
 	})
 	if err != nil || !claimed {
 		return
@@ -311,7 +339,8 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 
 		_ = m.store.Update(id, func(j *Job) {
 			j.Files[index].Status = StatusRunning
-			j.Message = fmt.Sprintf("transcribing file %d of %d: %s", index+1, len(j.Files), audioFile.Name)
+			j.Message = fmt.Sprintf("preparing file %d of %d: %s", index+1, len(j.Files), audioFile.Name)
+			appendJobEvent(j, "prepare", fmt.Sprintf("preparing file %d of %d", index+1, len(j.Files)), index+1, audioFile.Name)
 		})
 
 		fileCtx, fileCancel := context.WithTimeout(jobCtx, m.transcriptionTimeout)
@@ -324,7 +353,15 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		var raw []byte
 		if err == nil {
 			displayName := safeFilename(prepared.Name)
+			_ = m.store.Update(id, func(j *Job) {
+				j.Message = fmt.Sprintf("transcribing file %d of %d on %s: %s", index+1, len(j.Files), backend.Name, prepared.Name)
+				appendJobEvent(j, "transcribe", fmt.Sprintf("sent %.1f MB to %s using %s; waiting for backend response", float64(prepared.Size)/(1024*1024), backend.Name, job.Model), index+1, prepared.Name)
+			})
+			transcribeStarted := time.Now()
 			part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
+			if err == nil {
+				m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Since(transcribeStarted).Round(time.Second)), index+1, prepared.Name)
+			}
 			if err == nil {
 				var after audioFingerprint
 				after, err = fingerprintAudioFile(prepared.Path)
@@ -349,6 +386,7 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 			return
 		}
 		partPath := filepath.Join(m.store.JobDir(id), "parts", fmt.Sprintf("%03d.json", index+1))
+		m.addJobEvent(id, "artifact", "writing raw backend response", index+1, audioFile.Name)
 		if err := writeFileAtomic(partPath, raw, 0o644); err != nil {
 			message := redactSensitivePaths(fmt.Errorf("write raw transcript part: %v", err).Error(), m.store.JobDir(id), partPath)
 			m.failJob(id, message)
@@ -373,6 +411,7 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 	}
 
 	merged := transcribe.Merge(parts)
+	m.addJobEvent(id, "artifact", fmt.Sprintf("merging %d parts and writing transcript artifacts", len(parts)), 0, "")
 	if err := writeTranscriptOutputs(m.store.JobDir(id), merged, parts, job.Files, m.wordVTT); err != nil {
 		m.failJob(id, redactSensitivePaths(err.Error(), m.store.JobDir(id)))
 		return
@@ -396,8 +435,16 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		j.Duration = merged.Duration
 		j.SegmentCount = len(merged.Segments)
 		j.TranscriptPreview = preview
-		j.Message = "transcript complete"
+		j.Message = fmt.Sprintf("transcript complete: %d segments covering %s", len(merged.Segments), formatSeconds(merged.Duration))
+		appendJobEvent(j, "complete", fmt.Sprintf("completed %d files, %d segments, %s of audio", len(j.Files), len(merged.Segments), formatSeconds(merged.Duration)), 0, "")
 	})
+}
+
+func formatSeconds(seconds float64) string {
+	if seconds <= 0 {
+		return "unknown duration"
+	}
+	return (time.Duration(seconds * float64(time.Second))).Round(time.Second).String()
 }
 
 type audioFingerprint struct {
@@ -455,6 +502,7 @@ func (m *Manager) prepareAudioFile(ctx context.Context, jobID string, index int,
 			if audioFile.Source != nil && audioFile.Source.Size > 0 && stat.Size() != audioFile.Source.Size {
 				return audioFile, fmt.Errorf("audio input size changed since Audiobookshelf scan: got %d bytes, expected %d", stat.Size(), audioFile.Source.Size)
 			}
+			m.addJobEvent(jobID, "input", fmt.Sprintf("using local input file (%.1f MB)", float64(stat.Size())/(1024*1024)), index+1, audioFile.Name)
 			return audioFile, nil
 		}
 	}
@@ -467,7 +515,9 @@ func (m *Manager) prepareAudioFile(ctx context.Context, jobID string, index int,
 
 	_ = m.store.Update(jobID, func(j *Job) {
 		j.Message = fmt.Sprintf("downloading file %d: %s", index+1, audioFile.Name)
+		appendJobEvent(j, "download", "downloading input from Audiobookshelf", index+1, audioFile.Name)
 	})
+	downloadStarted := time.Now()
 	body, contentLength, err := m.absClient.DownloadFile(ctx, audioFile.Source.ItemID, audioFile.Source.Ino)
 	if err != nil {
 		return audioFile, fmt.Errorf("download from Audiobookshelf: %w", err)
@@ -512,6 +562,7 @@ func (m *Manager) prepareAudioFile(ctx context.Context, jobID string, index int,
 	}
 	audioFile.Path = finalPath
 	audioFile.Size = written
+	m.addJobEvent(jobID, "download", fmt.Sprintf("downloaded %.1f MB in %s", float64(written)/(1024*1024), time.Since(downloadStarted).Round(time.Second)), index+1, audioFile.Name)
 	_ = m.store.Update(jobID, func(j *Job) {
 		if index < len(j.Files) {
 			j.Files[index].Path = finalPath
@@ -530,6 +581,7 @@ func (m *Manager) interrupted(ctx context.Context, id string) {
 			if j.Status != StatusCanceled {
 				j.Status = StatusQueued
 				j.Message = "interrupted by shutdown; will resume on restart"
+				appendJobEvent(j, "interrupted", "interrupted by server shutdown; will resume on restart", 0, "")
 				for i := range j.Files {
 					if j.Files[i].Status == StatusRunning {
 						j.Files[i].Status = StatusQueued
@@ -551,6 +603,7 @@ func (m *Manager) markCanceled(id string) {
 		j.Status = StatusCanceled
 		j.Error = ""
 		j.Message = "transcription canceled"
+		appendJobEvent(j, "canceled", "transcription canceled", 0, "")
 		j.CompletedAt = &finished
 		for i := range j.Files {
 			if j.Files[i].Status == StatusRunning || j.Files[i].Status == StatusQueued {
@@ -569,6 +622,7 @@ func (m *Manager) failJob(id, message string) {
 		j.Status = StatusFailed
 		j.Error = message
 		j.Message = "transcription failed"
+		appendJobEvent(j, "failed", message, 0, "")
 		j.CompletedAt = &finished
 		for i := range j.Files {
 			if j.Files[i].Status == StatusRunning {

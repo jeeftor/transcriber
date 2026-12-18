@@ -486,6 +486,9 @@ func publicJob(job Job) Job {
 	}
 	job.Message = redactSensitivePaths(job.Message, sensitivePaths...)
 	job.Error = redactSensitivePaths(job.Error, sensitivePaths...)
+	for i := range job.Events {
+		job.Events[i].Message = redactSensitivePaths(job.Events[i].Message, sensitivePaths...)
+	}
 	for i := range job.Files {
 		job.Files[i].PublishError = redactSensitivePaths(job.Files[i].PublishError, sensitivePaths...)
 		job.Files[i].Path = ""
@@ -513,6 +516,9 @@ func spaHandler(files http.Handler) http.Handler {
 		base := path.Base(r.URL.Path)
 		if !strings.Contains(base, ".") {
 			r.URL.Path = "/"
+		}
+		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json")
 		}
 		files.ServeHTTP(w, r)
 	})

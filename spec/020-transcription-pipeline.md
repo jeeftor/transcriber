@@ -1,6 +1,6 @@
 # Transcription Pipeline Specification
 
-Status: merged and per-file artifact contract implemented; long-book chunking specified as future work  
+Status: merged/per-file artifact contract and coarse operator activity timeline implemented; long-book chunking specified as future work  
 Parent: [000-master.md](000-master.md)
 
 ## Pipeline overview
@@ -8,7 +8,7 @@ Parent: [000-master.md](000-master.md)
 1. User uploads one or more audio files, or an Audiobookshelf item import creates a job referencing library audio.
 2. Server streams uploaded files to durable per-job storage without loading them fully into memory. ABS-backed files are read in place from validated mounts when available or streamed through the ABS file API into job storage.
 3. A persistent job enters `queued` state.
-4. A worker selects the job and sends files sequentially to the selected backend/model.
+4. A worker selects the job, prepares/downloads each input as needed, and sends files sequentially to the selected backend/model.
 5. Backend `verbose_json` responses are normalized and stored per file.
 6. Merged segment and word timestamps are offset by cumulative prior-file durations without mutating file-relative part transcripts.
 7. Merged transcript artifacts are written:
@@ -53,9 +53,11 @@ Queued or running jobs may be canceled. Finished, failed, or canceled jobs may b
 
 The server shall stream multipart uploads and backend multipart requests without buffering complete multi-GB audio files in memory.
 
-### TP-8: Progress — partial
+### TP-8: Progress and operator activity — implemented coarse-grained version
 
-The UI shall show upload progress and per-file job progress. Backend batch transcription does not expose intra-file progress, so a single long file can remain in the same visible state for an extended time.
+The UI shall show upload progress, per-file completion state, elapsed running time, and a durable coarse-grained job activity timeline. The server records operator-oriented events for queueing, worker/backend selection, input preparation, direct-file use or ABS download, submission to the transcription backend, backend response summary, artifact writing, completion, cancellation, interruption, and failure. Events include timestamps, stage labels, optional one-based file index/name, and redacted messages; the persisted timeline is capped to a bounded recent history rather than treating events as an unbounded log.
+
+Backend batch transcription does not expose intra-file byte/segment progress, so the timeline intentionally records pipeline phase transitions and backend wait/response durations instead of inventing a percentage. A single long file can therefore remain in the `transcribe` stage for an extended time; future progress estimation may use measured backend throughput.
 
 ### TP-9: Fixed-size chunking — specified, deferred
 

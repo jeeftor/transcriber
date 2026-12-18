@@ -105,6 +105,18 @@ func TestEndToEndArtifactsAndPerFileDownloads(t *testing.T) {
 	if completeJob.Duration != 20 || completeJob.SegmentCount != 2 {
 		t.Fatalf("unexpected merged job stats: %+v", completeJob)
 	}
+	stages := map[string]int{}
+	for _, event := range completeJob.Events {
+		stages[event.Stage]++
+	}
+	for _, stage := range []string{"queued", "started", "input", "transcribe", "artifact", "complete"} {
+		if stages[stage] == 0 {
+			t.Fatalf("job events missing %q stage: %+v", stage, completeJob.Events)
+		}
+	}
+	if completeJob.Message == "" || completeJob.Message == "transcribing file 1 of 2" {
+		t.Fatalf("completion message did not summarize outcome: %q", completeJob.Message)
+	}
 
 	mergedVTT := readArtifact(t, jobDir, "transcript.vtt")
 	if !strings.Contains(mergedVTT, "00:00:11.000 --> 00:00:13.000") {

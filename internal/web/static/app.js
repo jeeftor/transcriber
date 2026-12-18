@@ -76,6 +76,8 @@ const el = {
   statFiles: document.getElementById('statFiles'),
   statModel: document.getElementById('statModel'),
   statBackend: document.getElementById('statBackend'),
+  activityMeta: document.getElementById('activityMeta'),
+  jobEvents: document.getElementById('jobEvents'),
   downloads: document.getElementById('downloads'),
   downloadTxt: document.getElementById('downloadTxt'),
   downloadJson: document.getElementById('downloadJson'),
@@ -141,6 +143,11 @@ function formatTime(seconds) {
 function formatDate(value) {
   if (!value) return '—';
   return new Date(value).toLocaleString();
+}
+
+function formatClock(value) {
+  if (!value) return '—';
+  return new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 }
 
 
@@ -437,6 +444,32 @@ function renderJobs() {
   }
 }
 
+function renderJobEvents(job) {
+  const events = Array.isArray(job.events) ? job.events : [];
+  if (job.status === 'running' && job.started_at) {
+    const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000));
+    el.activityMeta.textContent = `running for ${formatDuration(seconds)}`;
+  } else if (job.started_at && job.completed_at) {
+    const seconds = Math.max(0, Math.floor((new Date(job.completed_at) - new Date(job.started_at)) / 1000));
+    el.activityMeta.textContent = `took ${formatDuration(seconds)}`;
+  } else {
+    el.activityMeta.textContent = job.status === 'queued' ? 'waiting for a worker' : '—';
+  }
+  if (!events.length) {
+    el.jobEvents.className = 'job-events empty-note';
+    el.jobEvents.textContent = 'No activity recorded yet.';
+    return;
+  }
+  el.jobEvents.className = 'job-events';
+  el.jobEvents.innerHTML = events.slice(-30).reverse().map(event => `
+    <div class="job-event">
+      <time title="${escapeHtml(event.time)}">${escapeHtml(formatClock(event.time))}</time>
+      <span class="event-stage">${escapeHtml(event.stage || 'event')}</span>
+      <span class="event-message">${escapeHtml(event.message || '')}${event.file_name ? ` <em>· ${escapeHtml(event.file_name)}</em>` : ''}</span>
+    </div>
+  `).join('');
+}
+
 async function renderDetail(job) {
   el.emptyDetail.classList.add('hidden');
   el.jobDetail.classList.remove('hidden');
@@ -487,6 +520,8 @@ async function renderDetail(job) {
   for (const button of el.filesList.querySelectorAll('.file-play')) {
     button.addEventListener('click', () => selectPlaybackFile(job, Number(button.dataset.index)));
   }
+
+  renderJobEvents(job);
 
   const complete = isComplete;
   el.downloads.classList.toggle('hidden', !complete);

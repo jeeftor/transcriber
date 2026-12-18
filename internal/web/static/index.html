@@ -4,14 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transcriber</title>
-  <link rel="icon" href="data:,">
+  <meta name="theme-color" content="#0e1117">
+  <meta name="application-name" content="Transcriber">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="manifest" href="/site.webmanifest">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>Transcriber</h1>
-      <p>Audiobook transcripts powered by Lemonade Whisper</p>
+    <div class="brand">
+      <img class="brand-mark" src="/favicon.svg" alt="" width="48" height="48">
+      <div>
+        <h1>Transcriber</h1>
+        <p>Audiobook transcripts powered by Lemonade Whisper</p>
+      </div>
     </div>
     <div class="topbar-status"><span id="buildVersion" class="build-version">dev build</span><div id="health" class="health unknown">checking Lemonade…</div></div>
   </header>
@@ -29,7 +35,7 @@
       <section id="uploadCard" class="card upload-card">
         <div class="card-heading">
           <h2>New transcript</h2>
-          <span class="eyebrow">Milestone 1</span>
+          <span class="eyebrow">manual upload</span>
         </div>
 
         <label class="field">
@@ -136,6 +142,14 @@
           <div><span>Model</span><strong id="statModel">—</strong></div>
           <div><span>Backend</span><strong id="statBackend">—</strong></div>
         </div>
+
+        <section class="activity-panel" aria-labelledby="activityHeading">
+          <div class="section-heading">
+            <h3 id="activityHeading">Activity</h3>
+            <span id="activityMeta">—</span>
+          </div>
+          <div id="jobEvents" class="job-events empty-note">No activity recorded yet.</div>
+        </section>
 
         <div id="downloads" class="downloads hidden">
           <a id="downloadTxt" href="#">TXT</a>

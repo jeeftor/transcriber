@@ -33,6 +33,7 @@ Scope:
 - verbose JSON transcript normalization
 - merged TXT/JSON/SRT/VTT artifacts
 - job cancellation and retry
+- bounded durable operator activity timeline for queue/input/download/backend/artifact/terminal phases
 - Docker build
 
 ## Milestone 2 — transcript artifact contract and test harness

@@ -20,6 +20,7 @@ func TestStorePersistsAndReloadsJobs(t *testing.T) {
 	job := &Job{
 		ID: "test-job", Name: "test", Model: "model", Status: StatusQueued,
 		CreatedAt: time.Now(), Files: []AudioFile{{Name: "part1.mp3", Path: filepath.Join(dir, "test-job", "input", "part1.mp3"), Size: 12, Status: StatusQueued}},
+		Events: []JobEvent{{Time: time.Now(), Stage: "queued", Message: "job queued"}},
 	}
 	if err := store.Add(job); err != nil {
 		t.Fatalf("Add: %v", err)
@@ -36,11 +37,15 @@ func TestStorePersistsAndReloadsJobs(t *testing.T) {
 	if got.Name != "test" || len(got.Files) != 1 || got.Files[0].Path == "" {
 		t.Fatalf("reloaded job = %+v", got)
 	}
+	if len(got.Events) != 1 || got.Events[0].Stage != "queued" || got.Events[0].Message != "job queued" {
+		t.Fatalf("events were not persisted: %+v", got.Events)
+	}
 }
 
 func TestPublicJobRedactsLocalPaths(t *testing.T) {
 	job := publicJob(Job{
-		Error: "open /secret/path: permission denied",
+		Error:  "open /secret/path: permission denied",
+		Events: []JobEvent{{Stage: "failed", Message: "open /secret/path: permission denied"}},
 		Files: []AudioFile{{
 			Name:         "a.mp3",
 			Path:         "/secret/path",
@@ -56,6 +61,9 @@ func TestPublicJobRedactsLocalPaths(t *testing.T) {
 	}
 	if strings.Contains(job.Error, "/secret/path") || strings.Contains(job.Files[0].PublishError, "/secret/path") {
 		t.Fatalf("errors still contain local paths: %q / %q", job.Error, job.Files[0].PublishError)
+	}
+	if len(job.Events) != 1 || strings.Contains(job.Events[0].Message, "/secret/path") {
+		t.Fatalf("event messages still contain local paths: %+v", job.Events)
 	}
 }
 

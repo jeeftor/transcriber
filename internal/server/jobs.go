@@ -50,6 +50,14 @@ type AudioFileSource struct {
 	MtimeMs    int64  `json:"mtime_ms,omitempty"`
 }
 
+type JobEvent struct {
+	Time      time.Time `json:"time"`
+	Stage     string    `json:"stage"`
+	Message   string    `json:"message"`
+	FileIndex int       `json:"file_index,omitempty"`
+	FileName  string    `json:"file_name,omitempty"`
+}
+
 // ABSJobSource links a transcription job back to an Audiobookshelf item.
 type ABSJobSource struct {
 	ItemID    string `json:"item_id"`
@@ -76,6 +84,7 @@ type Job struct {
 	Duration          float64       `json:"duration,omitempty"`
 	SegmentCount      int           `json:"segment_count,omitempty"`
 	TranscriptPreview string        `json:"transcript_preview,omitempty"`
+	Events            []JobEvent    `json:"events,omitempty"`
 }
 
 var ErrJobNotFound = errors.New("job not found")
@@ -224,6 +233,7 @@ func copyJob(job *Job) Job {
 		copy.CompletedAt = &completedAt
 	}
 	copy.Files = append([]AudioFile(nil), job.Files...)
+	copy.Events = append([]JobEvent(nil), job.Events...)
 	for i := range copy.Files {
 		if copy.Files[i].Source != nil {
 			source := *copy.Files[i].Source
