@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.5
+
+- Show the actual audio position and file number during silence detection. The progress bar switches to completed transcription progress after chunk planning.
+
 ## 0.14.4
 
 - Check mounted audio before uploading chapters, including when Audiobookshelf has yet to rescan the source file.

@@ -139,6 +139,21 @@ async function main() {
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
     page.on('dialog', dialog => dialog.accept());
+    let showScanFixture = false;
+    await page.route(/\/api\/jobs(?:\?summary=1|\/[a-f0-9]+$)/, async route => {
+      if (!showScanFixture || route.request().method() !== 'GET') {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const payload = await response.json();
+      for (const job of payload.jobs || [payload]) {
+        if (job.status === 'running') {
+          job.silence_scan = { file_index: 1, position_seconds: 90, duration_seconds: 240 };
+        }
+      }
+      await route.fulfill({ response, json: payload });
+    });
     await page.goto(`${url}/#audiobookshelf`);
     await page.getByRole('button', { name: /Fixture Book/ }).click();
     const image = page.locator('.abs-book-cover');
@@ -148,6 +163,11 @@ async function main() {
     await page.getByText('Confirmed EPUB · Fixture Book').waitFor();
     await page.getByRole('button', { name: 'Transcribe selected book' }).click();
     await Promise.race([transcriptionStarted, delay(5000).then(() => { throw new Error('transcription did not start'); })]);
+    showScanFixture = true;
+    await page.getByText('Scanning for silence boundaries · 1m 30s of 4m 0s (37%)').waitFor();
+    const progress = page.getByRole('progressbar', { name: 'Silence scan progress' });
+    assert.equal(await progress.getAttribute('aria-valuenow'), '37');
+    showScanFixture = false;
     await page.locator('#cancelJob').click();
     await Promise.race([transcriptionCanceled, delay(5000).then(() => { throw new Error('transcription was not canceled'); })]);
     await page.locator('#retryJob').waitFor();

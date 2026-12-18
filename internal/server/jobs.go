@@ -85,6 +85,7 @@ type Job struct {
 	CompletedAt       *time.Time    `json:"completed_at,omitempty"`
 	Files             []AudioFile   `json:"files"`
 	CompletedFiles    int           `json:"completed_files"`
+	SilenceScan       *SilenceScan  `json:"silence_scan,omitempty"`
 	Duration          float64       `json:"duration,omitempty"`
 	SegmentCount      int           `json:"segment_count,omitempty"`
 	TranscriptPreview string        `json:"transcript_preview,omitempty"`
@@ -98,6 +99,13 @@ type Job struct {
 	ChapterCount        int    `json:"chapter_count,omitempty"`
 	ChapterSource       string `json:"chapter_source,omitempty"`
 	CorrectionCount     int    `json:"correction_count,omitempty"`
+}
+
+// SilenceScan reports the decoded position in the input file being scanned.
+type SilenceScan struct {
+	FileIndex int     `json:"file_index"`
+	Position  float64 `json:"position_seconds"`
+	Duration  float64 `json:"duration_seconds"`
 }
 
 var ErrJobNotFound = errors.New("job not found")
@@ -259,6 +267,10 @@ func (s *Store) Update(id string, mutate func(*Job)) error {
 
 func copyJob(job *Job) Job {
 	copy := *job
+	if job.SilenceScan != nil {
+		scan := *job.SilenceScan
+		copy.SilenceScan = &scan
+	}
 	if copy.StartedAt != nil {
 		startedAt := *copy.StartedAt
 		copy.StartedAt = &startedAt
