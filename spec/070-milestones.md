@@ -184,7 +184,7 @@ Scope:
 
 ## Milestone 8 — scaling and long-book optimization
 
-Status: partial — parallel chunk transcription across backends (implemented, `chunking.concurrency`) and duration-weighted client-side ETA estimation (implemented) are done; capacity-aware scheduling and retention/cleanup policies remain specified
+Status: substantially implemented — parallel chunk transcription across backends, duration-weighted ETA estimation, and opt-in artifact retention cleanup (`retention.*`) are implemented; capacity/health-aware cross-backend scheduling remains specified architectural work
 
 Possible scope:
 

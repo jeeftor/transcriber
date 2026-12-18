@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Opt-in artifact retention (`retention.input_keep_days`, `retention.chunk_keep_days`): hourly janitor removes transient input copies and extracted chunk WAVs for terminal-state jobs older than the configured windows. Transcripts, corrections, chapters, events, and job metadata are never eligible for deletion; zero values disable cleanup entirely. Essential for unattended automation, which otherwise accumulates gigabytes of chunk audio per long book.
+
 ## 0.9.1
 
 - Chapter timestamps are now editable in the review UI (`h:mm:ss` or raw seconds), completing the Milestone 6 review/edit acceptance scope alongside the existing title editing, candidate removal, and backup-before-upload flow.

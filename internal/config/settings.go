@@ -39,6 +39,7 @@ type FileConfig struct {
 	Transcription  TranscriptionFileConfig  `yaml:"transcription" json:"transcription"`
 	Audiobookshelf AudiobookshelfFileConfig `yaml:"audiobookshelf" json:"audiobookshelf"`
 	Automation     AutomationFileConfig     `yaml:"automation" json:"automation"`
+	Retention      RetentionFileConfig      `yaml:"retention" json:"retention"`
 }
 
 // AutomationFileConfig controls the conservative library automation loop. It
@@ -52,6 +53,14 @@ type AutomationFileConfig struct {
 	MaxAttempts       int    `yaml:"max_attempts" json:"max_attempts"`
 	FailureCooldown   string `yaml:"failure_cooldown" json:"failure_cooldown"`
 	AutoPublish       bool   `yaml:"auto_publish" json:"auto_publish"`
+}
+
+// RetentionFileConfig controls opt-in cleanup of transient job artifacts.
+// Zero values disable cleanup entirely; transcripts and metadata are never
+// eligible for deletion regardless of configuration.
+type RetentionFileConfig struct {
+	InputKeepDays int `yaml:"input_keep_days" json:"input_keep_days"`
+	ChunkKeepDays int `yaml:"chunk_keep_days" json:"chunk_keep_days"`
 }
 
 type ServerFileConfig struct {
@@ -129,6 +138,8 @@ var fieldDefs = []fieldDef{
 	{Path: "automation.max_attempts", Section: "Nightly automation", Label: "Max attempts per book", Type: "int", Env: []string{"AUTOMATION_MAX_ATTEMPTS"}, Help: "Automatic attempts before a book is left alone. Manual transcription is always still possible."},
 	{Path: "automation.failure_cooldown", Section: "Nightly automation", Label: "Failure cooldown", Type: "duration", Env: []string{"AUTOMATION_FAILURE_COOLDOWN"}, Help: "How long a failed book waits before automation retries it, for example 24h."},
 	{Path: "automation.auto_publish", Section: "Nightly automation", Label: "Auto-publish sidecars", Type: "bool", Env: []string{"AUTOMATION_AUTO_PUBLISH"}, Help: "Automatically publish VTT/SRT sidecars for automation-completed jobs. Never overwrites existing sidecars; requires validated library roots."},
+	{Path: "retention.input_keep_days", Section: "Artifact retention", Label: "Keep job input audio (days)", Type: "int", Env: []string{"RETENTION_INPUT_KEEP_DAYS"}, Help: "Delete job input/ copies this many days after a job reaches a terminal state. Zero keeps inputs forever. Direct library reads leave the audiobook itself untouched — this only affects copies inside the job store."},
+	{Path: "retention.chunk_keep_days", Section: "Artifact retention", Label: "Keep extracted chunks (days)", Type: "int", Env: []string{"RETENTION_CHUNK_KEEP_DAYS"}, Help: "Delete extracted chunk WAVs this many days after a job reaches a terminal state. Zero keeps chunks forever. Transcripts, corrections, and chapters are never deleted."},
 	{Path: "audiobookshelf.server", Section: "Audiobookshelf", Label: "Audiobookshelf server", Type: "string", Env: []string{"ABS_SERVER", "AUDIOBOOKSHELF_URL"}, Help: "Audiobookshelf base URL. Leave empty to disable integration."},
 	{Path: "audiobookshelf.api_key", Section: "Audiobookshelf", Label: "Audiobookshelf API key", Type: "secret", Env: []string{"ABS_API_KEY", "AUDIOBOOKSHELF_API_KEY"}, Secret: true, Help: "Audiobookshelf API token. Values are write-only in this interface."},
 	{Path: "audiobookshelf.library_roots", Section: "Audiobookshelf", Label: "Library roots", Type: "stringList", Env: []string{"ABS_LIBRARY_ROOTS"}, Help: "Comma-separated local/container library roots permitted for direct reads and sidecar publishing."},

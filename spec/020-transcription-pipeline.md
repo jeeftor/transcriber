@@ -115,3 +115,19 @@ DATA_DIR/
 ```
 
 Local filesystem paths are internal implementation details and shall not be exposed through API job responses.
+
+
+## TP-12 artifact retention — implemented
+
+Overnight automation produces gigabytes of transient audio per long book
+(extracted chunk WAVs, materialized input copies). Retention cleanup is an
+opt-in janitor controlled by `retention.input_keep_days` and
+`retention.chunk_keep_days` (zero disables each). It runs hourly and removes
+only the `input/` and `chunks/` directories of terminal-state jobs
+(complete/failed/canceled) whose completion time is older than the configured
+age. Transcript artifacts, job metadata, events, corrections, and chapters are
+never touched — re-publishing and re-correction keep working, while re-running
+chunked transcription after cleanup correctly falls back to re-transcription
+because the manifest no longer resolves. Manual `input/` deletion for jobs
+whose sources were direct library reads is lossless: the audio still lives in
+the Audiobookshelf library.

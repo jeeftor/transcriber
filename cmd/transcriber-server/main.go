@@ -169,6 +169,7 @@ func main() {
 		})
 		go scheduler.Start(ctx)
 	}
+	api.StartRetention(cfg.Retention.InputKeepDays, cfg.Retention.ChunkKeepDays)
 
 	errCh := make(chan error, 1)
 	go func() {
