@@ -105,8 +105,18 @@
           </select>
         </label>
         <label class="field">
+          <span>Ebook</span>
+          <select id="inventoryEbookFilter">
+            <option value="">any ebook status</option>
+            <option value="paired">paired</option>
+            <option value="manual">manually paired</option>
+            <option value="attached">attached ebook</option>
+            <option value="unpaired">no ebook</option>
+          </select>
+        </label>
+        <label class="field">
           <span>Search</span>
-          <input id="inventorySearch" type="text" placeholder="Title or author…">
+          <input id="inventorySearch" type="text" placeholder="Title or author…  ( / )">
         </label>
         <div class="inventory-batch">
           <button id="inventorySelectMissing" type="button" class="ghost">select all missing</button>
@@ -137,10 +147,10 @@
           <table class="inventory-table">
             <thead><tr>
               <th class="inventory-check"></th>
-              <th>Book</th>
-              <th>Coverage</th>
-              <th>Files</th>
-              <th>Duration</th>
+              <th data-sort="title" class="sortable">Book</th>
+              <th data-sort="coverage" class="sortable">Coverage</th>
+              <th data-sort="files" class="sortable">Files</th>
+              <th data-sort="duration" class="sortable">Duration</th>
               <th>Ebook</th>
               <th>Automation</th>
             </tr></thead>
@@ -165,6 +175,7 @@
 
         <div id="detailError" class="error hidden"></div>
         <div id="detailProgress" class="progress-line"></div>
+        <div id="detailProgressBar" class="progress-bar hidden"><span id="detailProgressFill"></span></div>
         <div class="job-actions">
           <button id="cancelJob" class="ghost hidden">cancel transcription</button>
           <button id="retryJob" class="ghost hidden">retry transcription</button>
@@ -279,6 +290,8 @@
           </form>
         </div>
       </div>
+
+      <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script src="/app.js" defer></script>
 </body>

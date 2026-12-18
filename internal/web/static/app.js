@@ -30,7 +30,10 @@ const state = {
     scanning: false,
     selected: new Set(),
     loaded: false,
+    sort: { key: 'title', dir: 1 },
   },
+  detailFingerprint: '',
+  pollTimer: null,
 };
 
 const el = {
@@ -45,6 +48,7 @@ const el = {
   inventoryScan: document.getElementById('inventoryScan'),
   inventorySummary: document.getElementById('inventorySummary'),
   inventoryFilter: document.getElementById('inventoryFilter'),
+  inventoryEbookFilter: document.getElementById('inventoryEbookFilter'),
   inventorySearch: document.getElementById('inventorySearch'),
   inventorySelectMissing: document.getElementById('inventorySelectMissing'),
   inventoryTranscribeSelected: document.getElementById('inventoryTranscribeSelected'),
@@ -84,6 +88,9 @@ const el = {
   settingsSave: document.getElementById('settingsSave'),
   settingsDiscard: document.getElementById('settingsDiscard'),
   refreshButton: document.getElementById('refreshButton'),
+  toasts: document.getElementById('toasts'),
+  detailProgressBar: document.getElementById('detailProgressBar'),
+  detailProgressFill: document.getElementById('detailProgressFill'),
   jobsList: document.getElementById('jobsList'),
   chaptersPanel: document.getElementById('chaptersPanel'),
   chaptersMeta: document.getElementById('chaptersMeta'),
@@ -139,6 +146,17 @@ async function api(path, options = {}) {
     throw new Error(message || `HTTP ${response.status}`);
   }
   return body;
+}
+
+function toast(message, kind = 'info') {
+  const note = document.createElement('div');
+  note.className = `toast toast-${kind}`;
+  note.textContent = message;
+  el.toasts.appendChild(note);
+  setTimeout(() => {
+    note.classList.add('toast-leaving');
+    setTimeout(() => note.remove(), 300);
+  }, 4000);
 }
 
 function escapeHtml(value) {
@@ -238,6 +256,50 @@ async function checkHealth() {
   }
 }
 
+// The detail fingerprint decides whether the detail panel needs a full
+// rebuild. Polling must not rebuild unconditionally: loadChapters and
+// loadCorrections fire inside renderDetail, so a naive poll wipes in-progress
+// chapter edits and doubles API traffic every cycle.
+function detailFingerprint(job) {
+  return JSON.stringify([
+    job.status, job.message, job.error, job.completed_files, job.duration,
+    job.segment_count, job.backend_name, job.chapter_count, job.correction_count,
+    (job.events || []).length,
+    (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status]),
+  ]);
+}
+
+function activityMetaText(job) {
+  if (job.status === 'running' && job.started_at) {
+    const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000));
+    const eta = estimateETA(job);
+    return eta
+      ? `running for ${formatDuration(seconds)} · ~${eta.percent}% · ETA ${formatDuration(Math.round(eta.remaining))}`
+      : `running for ${formatDuration(seconds)}`;
+  }
+  if (job.started_at && job.completed_at) {
+    const seconds = Math.max(0, Math.floor((new Date(job.completed_at) - new Date(job.started_at)) / 1000));
+    return `took ${formatDuration(seconds)}`;
+  }
+  return job.status === 'queued' ? 'waiting for a worker' : '—';
+}
+
+function updateDetailProgressBar(job) {
+  const fraction = job.status === 'running' ? jobProgressFraction(job) : null;
+  el.detailProgressBar.classList.toggle('hidden', fraction == null);
+  if (fraction != null) {
+    el.detailProgressFill.style.width = `${Math.round(fraction * 100)}%`;
+  }
+}
+
+// Light refresh of time-sensitive widgets when the fingerprint says the
+// panels themselves are unchanged.
+function updateLiveWidgets(job) {
+  if (state.detailJobId !== job.id) return;
+  el.activityMeta.textContent = activityMetaText(job);
+  updateDetailProgressBar(job);
+}
+
 async function refreshJobs() {
   if (state.refreshing) return;
   state.refreshing = true;
@@ -247,13 +309,41 @@ async function refreshJobs() {
     renderJobs();
     if (state.selectedId) {
       const selected = state.jobs.find(job => job.id === state.selectedId);
-      if (selected) await renderDetail(selected);
+      if (selected) {
+        const fingerprint = detailFingerprint(selected);
+        if (fingerprint !== state.detailFingerprint || state.detailJobId !== selected.id) {
+          state.detailFingerprint = fingerprint;
+          await renderDetail(selected);
+        } else {
+          updateLiveWidgets(selected);
+        }
+      }
     } else if (state.jobs.length) {
       state.selectedId = state.jobs[0].id;
+      state.detailFingerprint = detailFingerprint(state.jobs[0]);
       await renderDetail(state.jobs[0]);
     }
   } finally {
     state.refreshing = false;
+    schedulePoll();
+  }
+}
+
+// Adaptive polling: fast while anything is queued/running, slow when idle,
+// slower still when the tab is hidden. schedulePoll is called at the end of
+// every refreshJobs so manual refreshes reset the cadence too.
+function schedulePoll() {
+  clearTimeout(state.pollTimer);
+  const active = state.jobs.some(job => job.status === 'running' || job.status === 'queued');
+  const delay = document.hidden ? 30000 : active ? 2000 : 15000;
+  state.pollTimer = setTimeout(pollTick, delay);
+}
+
+async function pollTick() {
+  try {
+    await refreshJobs();
+  } catch (_) {
+    schedulePoll();
   }
 }
 
@@ -522,6 +612,7 @@ async function uploadChapters(job) {
     });
     el.chaptersStatus.textContent = `uploaded ${result.chapters} chapters to Audiobookshelf`;
     el.chaptersUpload.classList.add('hidden');
+    toast(`Uploaded ${result.chapters} chapters to Audiobookshelf`, 'success');
   } catch (error) {
     el.chaptersStatus.textContent = `upload failed: ${error.message}`;
     el.chaptersUpload.disabled = false;
@@ -619,6 +710,7 @@ async function setPair(item, ebook) {
     item.pair_confidence = 1;
     closePairPicker();
     renderInventory();
+    toast(`Paired "${item.title}" with "${ebook.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">pairing failed: ${escapeHtml(error.message)}</div>`;
   }
@@ -639,6 +731,7 @@ async function clearPair() {
     item.pair_confidence = 0;
     closePairPicker();
     renderInventory();
+    toast(`Cleared manual pairing for "${item.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">clear failed: ${escapeHtml(error.message)}</div>`;
   }
@@ -656,10 +749,48 @@ function coverageLabel(item) {
 
 function inventoryVisibleItems() {
   const query = (el.inventorySearch.value || '').toLowerCase().trim();
+  const ebookFilter = el.inventoryEbookFilter.value;
   return state.inventory.items.filter((item) => {
+    if (ebookFilter) {
+      const paired = Boolean(item.paired_ebook_id);
+      if (ebookFilter === 'paired' && !paired) return false;
+      if (ebookFilter === 'manual' && !(paired && item.pair_manual)) return false;
+      if (ebookFilter === 'attached' && !item.has_ebook) return false;
+      if (ebookFilter === 'unpaired' && (paired || item.has_ebook)) return false;
+    }
     if (!query) return true;
     return (item.title || '').toLowerCase().includes(query) || (item.author || '').toLowerCase().includes(query);
   });
+}
+
+function inventoryCompare(a, b) {
+  const { key, dir } = state.inventory.sort;
+  let result = 0;
+  if (key === 'title') {
+    result = (a.title || '').localeCompare(b.title || '');
+  } else if (key === 'duration') {
+    // Unknown durations always sort last regardless of direction.
+    const ad = a.duration || Infinity;
+    const bd = b.duration || Infinity;
+    if (ad !== bd) return (ad < bd ? -1 : 1) * dir;
+    return (a.title || '').localeCompare(b.title || '');
+  } else if (key === 'files') {
+    result = (a.audio_files || 0) - (b.audio_files || 0);
+  } else if (key === 'coverage') {
+    const order = { transcribing: 0, missing: 1, partial: 2, complete: 3, unsupported: 4, unknown: 5 };
+    result = (order[coverageLabel(a)] ?? 5) - (order[coverageLabel(b)] ?? 5);
+  }
+  if (result === 0 && key !== 'title') result = (a.title || '').localeCompare(b.title || '');
+  return result * dir;
+}
+
+function updateSortHeaders() {
+  for (const th of document.querySelectorAll('.inventory-table th.sortable')) {
+    th.classList.remove('sort-asc', 'sort-desc');
+    if (th.dataset.sort === state.inventory.sort.key) {
+      th.classList.add(state.inventory.sort.dir === 1 ? 'sort-asc' : 'sort-desc');
+    }
+  }
 }
 
 function renderInventory() {
@@ -697,6 +828,8 @@ function renderInventory() {
   }
 
   const visible = inventoryVisibleItems();
+  visible.sort(inventoryCompare);
+  updateSortHeaders();
   el.inventoryTableBody.innerHTML = '';
   el.inventoryEmpty.classList.toggle('hidden', visible.length > 0);
   for (const item of visible) {
@@ -782,8 +915,10 @@ function renderInventory() {
         });
         item.excluded = !item.excluded;
         renderInventory();
+        toast(item.excluded ? `Excluded "${item.title}" from automation` : `Included "${item.title}" in automation`);
       } catch (error) {
         el.inventoryBatchStatus.textContent = `exclude failed: ${error.message}`;
+        toast(`Exclude failed: ${error.message}`, 'error');
       }
     });
     automationCell.appendChild(excludeButton);
@@ -861,6 +996,7 @@ async function batchTranscribeSelected() {
     const skipped = results.filter((r) => r.status === 'skipped').length;
     const failed = results.filter((r) => r.status === 'failed').length;
     el.inventoryBatchStatus.textContent = `${queued} queued · ${skipped} already active · ${failed} failed`;
+    toast(queued ? `${queued} book${queued === 1 ? '' : 's'} queued for transcription` : 'No new books queued', queued ? 'success' : 'info');
     state.inventory.selected.clear();
     loadInventory();
     loadJobs();
@@ -1056,6 +1192,7 @@ async function saveSettings() {
     state.settings.dirty.clear();
     renderSettings();
     updateSettingsStatus(state.settings.view.restartRequired ? 'Settings saved. Restart the server to apply them.' : 'Settings saved; active values were unchanged.');
+    toast(state.settings.view.restartRequired ? 'Settings saved — restart the server to apply' : 'Settings saved', 'success');
   } catch (error) {
     el.settingsStatus.className = 'upload-status error';
     el.settingsStatus.textContent = error.message;
@@ -1070,12 +1207,20 @@ function renderJobs() {
     return;
   }
   el.jobsList.className = 'jobs-list';
-  el.jobsList.innerHTML = state.jobs.map(job => `
+  el.jobsList.innerHTML = state.jobs.map(job => {
+    const fraction = job.status === 'running' ? jobProgressFraction(job) : null;
+    const percent = fraction != null ? Math.round(fraction * 100) : null;
+    const bar = percent != null
+      ? `<span class="job-progress"><span class="job-progress-fill" style="width:${percent}%"></span></span>`
+      : '';
+    const pct = percent != null ? ` <span class="job-percent">${percent}%</span>` : '';
+    return `
     <button class="job-item ${job.id === state.selectedId ? 'selected' : ''}" data-id="${escapeHtml(job.id)}">
       <span class="job-title">${escapeHtml(job.name)}</span>
-      <span class="job-meta"><span>${escapeHtml(job.status)}</span><span>${job.completed_files || 0}/${job.files?.length || 0} files</span></span>
-    </button>
-  `).join('');
+      <span class="job-meta"><span>${escapeHtml(job.status)}${pct}</span><span>${job.completed_files || 0}/${job.files?.length || 0} files</span></span>
+      ${bar}
+    </button>`;
+  }).join('');
   for (const button of el.jobsList.querySelectorAll('.job-item')) {
     button.addEventListener('click', async () => {
       if (state.selectedId !== button.dataset.id) resetPlayback();
@@ -1089,10 +1234,7 @@ function renderJobs() {
   }
 }
 
-function estimateETA(job) {
-  if (!job || job.status !== 'running' || !job.started_at) return null;
-  const elapsed = (Date.now() - new Date(job.started_at).getTime()) / 1000;
-  if (elapsed < 5) return null;
+function jobProgressFraction(job) {
   let done = 0;
   let total = 0;
   for (const file of job.files || []) {
@@ -1109,27 +1251,22 @@ function estimateETA(job) {
       }
     }
   }
-  if (total <= 0 || done <= 0) return null;
-  const fraction = done / total;
-  if (fraction <= 0.005) return null;
+  return total > 0 ? done / total : null;
+}
+
+function estimateETA(job) {
+  if (!job || job.status !== 'running' || !job.started_at) return null;
+  const elapsed = (Date.now() - new Date(job.started_at).getTime()) / 1000;
+  if (elapsed < 5) return null;
+  const fraction = jobProgressFraction(job);
+  if (!fraction || fraction <= 0.005) return null;
   const remaining = elapsed * (1 - fraction) / fraction;
   return { remaining, percent: Math.round(fraction * 100) };
 }
 
 function renderJobEvents(job) {
   const events = Array.isArray(job.events) ? job.events : [];
-  if (job.status === 'running' && job.started_at) {
-    const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000));
-    const eta = estimateETA(job);
-    el.activityMeta.textContent = eta
-      ? `running for ${formatDuration(seconds)} · ~${eta.percent}% · ETA ${formatDuration(Math.round(eta.remaining))}`
-      : `running for ${formatDuration(seconds)}`;
-  } else if (job.started_at && job.completed_at) {
-    const seconds = Math.max(0, Math.floor((new Date(job.completed_at) - new Date(job.started_at)) / 1000));
-    el.activityMeta.textContent = `took ${formatDuration(seconds)}`;
-  } else {
-    el.activityMeta.textContent = job.status === 'queued' ? 'waiting for a worker' : '—';
-  }
+  el.activityMeta.textContent = activityMetaText(job);
   if (!events.length) {
     el.jobEvents.className = 'job-events empty-note';
     el.jobEvents.textContent = 'No activity recorded yet.';
@@ -1156,6 +1293,7 @@ async function renderDetail(job) {
   el.detailStatus.textContent = job.status;
   el.detailStatus.className = `status ${job.status}`;
   el.detailProgress.textContent = job.message || '';
+  updateDetailProgressBar(job);
   el.cancelJob.classList.toggle('hidden', job.status !== 'queued' && job.status !== 'running');
   el.retryJob.classList.toggle('hidden', job.status === 'queued' || job.status === 'running');
   const canPublish = job.status === 'complete' && job.abs?.item_id;
@@ -1596,7 +1734,19 @@ function wireEvents() {
   el.workflowLibrary.addEventListener('click', () => setWorkflow('library'));
   el.inventoryScan.addEventListener('click', startInventoryScan);
   el.inventoryFilter.addEventListener('change', () => { state.inventory.selected.clear(); loadInventory(); });
+  el.inventoryEbookFilter.addEventListener('change', renderInventory);
   el.inventorySearch.addEventListener('input', renderInventory);
+  for (const th of document.querySelectorAll('.inventory-table th.sortable')) {
+    th.addEventListener('click', () => {
+      const key = th.dataset.sort;
+      if (state.inventory.sort.key === key) {
+        state.inventory.sort.dir *= -1;
+      } else {
+        state.inventory.sort = { key, dir: 1 };
+      }
+      renderInventory();
+    });
+  }
   el.inventorySelectMissing.addEventListener('click', () => {
     for (const item of inventoryVisibleItems()) {
       if ((item.coverage === 'missing' || item.coverage === 'partial') && !item.active_job_id) {
@@ -1614,9 +1764,18 @@ function wireEvents() {
   el.pairSearch.addEventListener('input', renderPairResults);
   el.pairClear.addEventListener('click', clearPair);
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    if (!el.pairModal.classList.contains('hidden')) closePairPicker();
-    if (!el.settingsModal.classList.contains('hidden')) setSettingsOpen(false);
+    if (event.key === 'Escape') {
+      if (!el.pairModal.classList.contains('hidden')) closePairPicker();
+      if (!el.settingsModal.classList.contains('hidden')) setSettingsOpen(false);
+      return;
+    }
+    if (event.key === '/' && state.workflow === 'library' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+      event.preventDefault();
+      el.inventorySearch.focus();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollTick();
   });
   el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsModal.classList.contains('hidden')));
   el.settingsClose.addEventListener('click', () => setSettingsOpen(false));
@@ -1744,7 +1903,7 @@ async function boot() {
     el.uploadStatus.textContent = `Config load failed: ${error.message}`;
   }
   await Promise.allSettled([loadVersion(), checkHealth(), refreshJobs(), loadABS(), loadSettings()]);
-  setInterval(refreshJobs, 3000);
+  schedulePoll();
   setInterval(checkHealth, 15000);
 }
 

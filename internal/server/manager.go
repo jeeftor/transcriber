@@ -387,6 +387,15 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 			chunked := false
 			var probeDuration float64
 			probeDuration, chunked = m.shouldChunk(fileCtx, prepared)
+			// Persist the probed duration immediately so progress/ETA
+			// weighting works during transcription rather than only after
+			// the file completes. The completed-part write overwrites it
+			// with the backend-reported duration later.
+			if probeDuration > 0 {
+				_ = m.store.Update(id, func(j *Job) {
+					j.Files[index].Duration = probeDuration
+				})
+			}
 			if chunked {
 				m.addJobEvent(id, "chunk-probe", fmt.Sprintf("probed duration %s exceeds chunking threshold; using silence-aware chunking", formatSeconds(probeDuration)), index+1, prepared.Name)
 				part, raw, err = m.transcribeFileChunked(fileCtx, id, index, prepared, backend, &job, probeDuration)

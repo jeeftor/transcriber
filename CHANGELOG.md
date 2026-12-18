@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.1
+
+- Settings moves into a centered modal overlay instead of a cramped inline sidebar card; Escape/backdrop/close-button dismissal, no longer self-opens on page load.
+- Live UI overhaul: adaptive polling (2s while jobs are active, 15s idle, 30s when the tab is hidden) replaces the fixed 3s refresh.
+- Fixed a live UX bug where the 3s poll rebuilt the job detail panel unconditionally — in-progress chapter title/timestamp edits were wiped every cycle. Detail now rebuilds only when the job fingerprint actually changes; time-sensitive widgets update in place.
+- Progress bars everywhere: running jobs show a percent and progress bar in the job list and detail view. Probed audio durations are now persisted before transcription starts, so progress/ETA weighting works during the run rather than only after completion — previously single-file jobs showed no progress at all.
+- Library coverage browser: sortable columns (book, coverage, files, duration — click headers), sticky table header while scrolling, ebook pairing filter (paired/manual/attached/none), `/` keyboard shortcut focuses search.
+- Toast notifications for transient actions: pairing, automation exclude/include, batch queue, settings save, chapter upload.
+
 ## 0.13.0
 
 - Manual EPUB pairing UI: coverage rows gain pair/clear actions with a searchable ebook picker (all 600+ cataloged ebooks), wired to the existing pairing API. Books that missed automatic pairing can now be paired from the browser instead of curl.
