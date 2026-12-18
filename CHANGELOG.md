@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.2
+
+- Enforce backend capacity and prevent retries from queueing a second active job for the same Audiobookshelf item.
+- Preserve coverage and automation exclusions during partial scans, and record the actual imported audio version when automation finishes.
+- Protect uploaded originals during retention and show when cached Audiobookshelf audio expires.
+- Reject text-only backend responses for timed transcript jobs, and keep WebVTT word timestamps within their cue.
+- Use the same EPUB confidence threshold in live lookup and inventory pairing.
+
 ## 0.14.1
 
 - Fix chapter and EPUB correction reruns for chunked, multi-file books.

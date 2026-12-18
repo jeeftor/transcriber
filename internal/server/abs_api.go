@@ -236,7 +236,7 @@ type absTranscribeRequest struct {
 // submitABSItem imports one expanded Audiobookshelf item as a job. It is
 // shared by the interactive transcribe endpoint, batch submission, and the
 // automation scheduler. The returned job is the stored copy after submission.
-func (s *Server) submitABSItem(ctx context.Context, itemID, model string) (*Job, error) {
+func (s *Server) submitABSItem(ctx context.Context, itemID, model string, automated bool) (*Job, error) {
 	item, err := s.config.ABSClient.Item(ctx, itemID)
 	if err != nil {
 		return nil, err
@@ -307,14 +307,15 @@ func (s *Server) submitABSItem(ctx context.Context, itemID, model string) (*Job,
 		model = s.config.DefaultModel
 	}
 	job := &Job{
-		ID:        jobID,
-		Name:      jobName,
-		Model:     model,
-		ABS:       &ABSJobSource{ItemID: item.ID, LibraryID: item.LibraryID, Title: metadata.Title, Author: metadata.AuthorName},
-		Status:    StatusQueued,
-		Message:   "waiting for worker",
-		CreatedAt: time.Now(),
-		Files:     files,
+		ID:         jobID,
+		Name:       jobName,
+		Model:      model,
+		ABS:        &ABSJobSource{ItemID: item.ID, LibraryID: item.LibraryID, Title: metadata.Title, Author: metadata.AuthorName, Fingerprint: inventoryFingerprint(*item)},
+		Automation: automated,
+		Status:     StatusQueued,
+		Message:    "waiting for worker",
+		CreatedAt:  time.Now(),
+		Files:      files,
 	}
 	if err := s.manager.SubmitABSJob(job); err != nil {
 		return nil, err
@@ -339,7 +340,7 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	job, err := s.submitABSItem(r.Context(), r.PathValue("id"), strings.TrimSpace(request.Model))
+	job, err := s.submitABSItem(r.Context(), r.PathValue("id"), strings.TrimSpace(request.Model), false)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, errActiveABSJobExists) {

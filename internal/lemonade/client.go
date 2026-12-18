@@ -118,6 +118,9 @@ func (c *Client) TranscribeFile(ctx context.Context, path, displayName, model st
 	if err := json.Unmarshal(responseBody, &transcript); err != nil {
 		return transcribe.Transcript{}, responseBody, fmt.Errorf("decode transcription response: %w", err)
 	}
+	if len(transcript.Segments) == 0 && strings.TrimSpace(transcript.Text) != "" {
+		return transcribe.Transcript{}, responseBody, fmt.Errorf("model %q returned text without segment timestamps; select a model that supports timestamped transcripts", model)
+	}
 	if transcript.Model == "" {
 		transcript.Model = model
 	}

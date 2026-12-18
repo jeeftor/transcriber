@@ -46,10 +46,11 @@ type BackendStatus struct {
 
 // BackendPool assigns transcription work to backends by capacity and health.
 type BackendPool struct {
-	slots   []*backendSlot
-	maxPer  int64
-	wake    chan struct{}
-	stopped atomic.Bool
+	reserveMu sync.Mutex
+	slots     []*backendSlot
+	maxPer    int64
+	wake      chan struct{}
+	stopped   atomic.Bool
 }
 
 func NewBackendPool(backends []Backend, maxPerBackend int) *BackendPool {
@@ -83,6 +84,9 @@ func (p *BackendPool) signal() {
 // path anyway.
 func (p *BackendPool) Acquire(ctx context.Context) (Backend, func(), error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return Backend{}, nil, err
+		}
 		if backend, slot, ok := p.tryAcquire(); ok {
 			released := atomic.Bool{}
 			release := func() {
@@ -105,6 +109,8 @@ func (p *BackendPool) Acquire(ctx context.Context) (Backend, func(), error) {
 }
 
 func (p *BackendPool) tryAcquire() (Backend, *backendSlot, bool) {
+	p.reserveMu.Lock()
+	defer p.reserveMu.Unlock()
 	var best *backendSlot
 	var bestAny *backendSlot
 	for _, slot := range p.slots {

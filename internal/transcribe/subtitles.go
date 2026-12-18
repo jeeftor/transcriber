@@ -16,18 +16,7 @@ type RenderOptions struct {
 }
 
 func timestampParts(seconds float64) (int64, int64, int64, int64) {
-	if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-		seconds = 0
-	}
-	// Untrusted backend timings can be finite but far outside integer range.
-	// Clamp before conversion rather than allowing platform-dependent overflow.
-	const maxMilliseconds = maxTranscriptSeconds * 1000
-	var ms int64
-	if milliseconds := math.Round(seconds * 1000); milliseconds >= maxMilliseconds {
-		ms = int64(maxMilliseconds)
-	} else {
-		ms = int64(milliseconds)
-	}
+	ms := timestampMilliseconds(seconds)
 	h := ms / 3_600_000
 	ms %= 3_600_000
 	m := ms / 60_000
@@ -35,6 +24,20 @@ func timestampParts(seconds float64) (int64, int64, int64, int64) {
 	s := ms / 1000
 	ms %= 1000
 	return h, m, s, ms
+}
+
+func timestampMilliseconds(seconds float64) int64 {
+	if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		seconds = 0
+	}
+	// Untrusted backend timings can be finite but far outside integer range.
+	// Clamp before conversion rather than allowing platform-dependent overflow.
+	const maxMilliseconds = maxTranscriptSeconds * 1000
+	milliseconds := math.Round(seconds * 1000)
+	if milliseconds >= maxMilliseconds {
+		return int64(maxMilliseconds)
+	}
+	return int64(milliseconds)
 }
 
 // SRTTime formats seconds as HH:MM:SS,mmm.
@@ -84,6 +87,8 @@ func RenderVTTWithOptions(t Transcript, options RenderOptions) string {
 
 func renderWordTimedVTTLine(segment Segment) string {
 	var b strings.Builder
+	last := timestampMilliseconds(segment.Start)
+	end := timestampMilliseconds(segment.End)
 	for index, word := range segment.Words {
 		wordText := normalizeSubtitleText(word.Word)
 		leading, text := splitLeadingWhitespace(wordText)
@@ -97,7 +102,11 @@ func renderWordTimedVTTLine(segment Segment) string {
 		if index > 0 {
 			b.WriteString(leading)
 		}
-		fmt.Fprintf(&b, "<%s>", VTTTime(word.Start))
+		timestamp := timestampMilliseconds(word.Start)
+		if timestamp > last && timestamp < end {
+			fmt.Fprintf(&b, "<%s>", VTTTime(word.Start))
+			last = timestamp
+		}
 		b.WriteString(escapeVTTText(text))
 	}
 	return strings.TrimSpace(b.String())

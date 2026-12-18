@@ -5,9 +5,29 @@ import (
 	"context"
 	"io"
 	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestTranscribeFileRejectsTextWithoutTimings(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, `{"text":"words without timestamps"}`)
+	}))
+	defer backend.Close()
+	path := filepath.Join(t.TempDir(), "input.wav")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := NewClient(backend.URL, "test-model", "").TranscribeFile(context.Background(), path, "input.wav", "")
+	if err == nil || !strings.Contains(err.Error(), "without segment timestamps") {
+		t.Fatalf("transcription error = %v", err)
+	}
+}
 
 func TestMultipartBookendsProduceValidMultipartBody(t *testing.T) {
 	header, trailer := multipartBookends("test-boundary", "Whisper-Large-v3-Turbo", `chapter "one".mp3`)

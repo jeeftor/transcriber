@@ -46,10 +46,16 @@ func AnalyzeItem(item abs.LibraryItem) ItemCoverage {
 		key := sidecarKey(file.Metadata.RelPath, file.Metadata.Filename)
 		switch strings.ToLower(filepath.Ext(file.Metadata.Filename)) {
 		case ".vtt":
+			if (file.Metadata.SizeKnown || file.Metadata.Size > 0) && file.Metadata.Size <= lenEmptyVTT {
+				continue
+			}
 			state := sidecars[key]
 			state.VTT = true
 			sidecars[key] = state
 		case ".srt":
+			if file.Metadata.SizeKnown && file.Metadata.Size == 0 {
+				continue
+			}
 			state := sidecars[key]
 			state.SRT = true
 			sidecars[key] = state
@@ -58,6 +64,9 @@ func AnalyzeItem(item abs.LibraryItem) ItemCoverage {
 
 	coverage := ItemCoverage{HasEbook: item.Media.EbookFile != nil}
 	for _, audio := range item.Media.AudioFiles {
+		if audio.Exclude || audio.Invalid {
+			continue
+		}
 		key := sidecarKey(audio.Metadata.RelPath, audio.Metadata.Filename)
 		state := sidecars[key]
 		file := FileCoverage{
@@ -85,6 +94,8 @@ func AnalyzeItem(item abs.LibraryItem) ItemCoverage {
 	sort.Slice(coverage.Files, func(i, j int) bool { return coverage.Files[i].Filename < coverage.Files[j].Filename })
 	return coverage
 }
+
+const lenEmptyVTT = int64(len("WEBVTT\n\n"))
 
 func sidecarKey(relPath, filename string) string {
 	name := relPath

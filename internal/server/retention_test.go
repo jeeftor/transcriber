@@ -42,6 +42,15 @@ func TestRetentionSweepRemovesOnlyTransientDirs(t *testing.T) {
 	}
 
 	completeOld := makeJob("complete-old", StatusComplete, &old)
+	makeJob("upload-old", StatusComplete, &old)
+	if err := store.Update(completeOld.ID, func(job *Job) {
+		job.Files = []AudioFile{{
+			Path:   filepath.Join(store.JobDir(job.ID), "input", "audio.wav"),
+			Source: &AudioFileSource{Type: "abs-file", ItemID: "book", Ino: "audio"},
+		}}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	recent := time.Now().Add(-time.Hour)
 	makeJob("complete-recent", StatusComplete, &recent)
 	makeJob("running", StatusRunning, nil)
@@ -57,6 +66,13 @@ func TestRetentionSweepRemovesOnlyTransientDirs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "transcript.txt")); err != nil {
 		t.Error("transcript must never be removed")
+	}
+	if _, err := os.Stat(filepath.Join(store.JobDir("upload-old"), "input", "audio.wav")); err != nil {
+		t.Fatal("uploaded original must be retained", err)
+	}
+	stored, err := store.Get(completeOld.ID)
+	if err != nil || !stored.Files[0].InputExpired {
+		t.Fatal("downloaded input expiry must be visible", err)
 	}
 
 	dirRecent := store.JobDir("complete-recent")

@@ -115,7 +115,7 @@ func (s *Server) handleBatchTranscribe(w http.ResponseWriter, r *http.Request) {
 			results = append(results, result)
 			continue
 		}
-		job, err := s.submitABSItem(r.Context(), itemID, strings.TrimSpace(request.Model))
+		job, err := s.submitABSItem(r.Context(), itemID, strings.TrimSpace(request.Model), false)
 		switch {
 		case err == nil:
 			result.Status = "queued"

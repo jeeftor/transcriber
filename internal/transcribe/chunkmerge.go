@@ -50,6 +50,9 @@ func MergeChunks(parts []ChunkPart, sourceDuration float64) Transcript {
 				textParts = append(textParts, text)
 			}
 		}
+		if len(transcript.Segments) == 0 && strings.TrimSpace(transcript.Text) != "" {
+			textParts = append(textParts, strings.TrimSpace(transcript.Text))
+		}
 	}
 
 	if len(textParts) > 0 {
