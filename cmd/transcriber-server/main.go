@@ -146,6 +146,26 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	if cfg.Automation.Enabled {
+		scanInterval, err := time.ParseDuration(cfg.Automation.ScanInterval)
+		if err != nil {
+			log.Fatalf("parse automation scan interval: %v", err)
+		}
+		cooldown, err := time.ParseDuration(cfg.Automation.FailureCooldown)
+		if err != nil {
+			log.Fatalf("parse automation failure cooldown: %v", err)
+		}
+		scheduler := server.NewScheduler(api, server.AutomationConfig{
+			Enabled:           true,
+			ScanInterval:      scanInterval,
+			MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
+			MaxAttempts:       cfg.Automation.MaxAttempts,
+			FailureCooldown:   cooldown,
+			AutoPublish:       cfg.Automation.AutoPublish,
+		})
+		go scheduler.Start(ctx)
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("VERSION %s | Starting transcriber-server commit=%s built=%s", buildinfo.Version, buildinfo.Commit, buildinfo.Date)

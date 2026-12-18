@@ -21,3 +21,11 @@ audiobookshelf:
   api_key: ""
   library_roots: []
   path_mappings: []
+
+automation:
+  enabled: false
+  scan_interval: 24h
+  max_concurrent_jobs: 1
+  max_attempts: 3
+  failure_cooldown: 24h
+  auto_publish: false

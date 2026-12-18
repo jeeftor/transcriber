@@ -1,6 +1,6 @@
 # Inventory and Nightly Automation Specification
 
-Status: partial — manual inventory scanning is implemented by the `transcriber-inventory` CLI. Audiobookshelf item browse/search/import and user-triggered sidecar publishing are implemented (Milestone 4). Server-side inventory state, nightly scheduling, and automatic publishing remain future work.
+Status: implemented — server-side inventory scanning, coverage browser, batch transcription, conservative automation scheduling, failure backoff, exclusion, and optional auto-publish are implemented. Fingerprint-based staleness detection exists at scan time but re-scan invalidation of published sidecars is not yet surfaced as a distinct "stale" coverage class.
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
@@ -11,7 +11,7 @@ Gradually generate missing transcript sidecars for an Audiobookshelf library wit
 
 Implemented partial: `cmd/transcriber-inventory` scans configured Audiobookshelf book libraries through the API, expands items concurrently, matches same-basename `.vtt`/`.srt` entries in `libraryFiles`, and emits table or JSON coverage summaries. It is read-only and currently classifies present/missing coverage plus ebook presence; it does not yet track stale fingerprints, active jobs, or automatic backoff state.
 
-The server shall eventually be able to scan configured Audiobookshelf libraries and classify audiobook items/files as:
+The server scans configured Audiobookshelf libraries and classifies audiobook items/files as:
 
 - transcript missing
 - transcript present

@@ -87,6 +87,11 @@ type Job struct {
 	SegmentCount      int           `json:"segment_count,omitempty"`
 	TranscriptPreview string        `json:"transcript_preview,omitempty"`
 	Events            []JobEvent    `json:"events,omitempty"`
+	// Automation marks jobs created by the nightly automation loop rather
+	// than by a human. AutomationProcessed records that the scheduler has
+	// already applied terminal-state aftermath (backoff, auto-publish).
+	Automation          bool `json:"automation,omitempty"`
+	AutomationProcessed bool `json:"automation_processed,omitempty"`
 }
 
 var ErrJobNotFound = errors.New("job not found")

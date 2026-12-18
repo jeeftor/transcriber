@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Add server-side library inventory: scans Audiobookshelf book libraries into SQLite with coverage classification (complete/partial/missing/unsupported), audio fingerprints, backoff state, and per-item exclusion.
+- Add a Library coverage workflow tab: summary chips, coverage/search filtering, select-all-missing, batch transcription with duplicate protection, and per-item automation exclusion toggles.
+- Add conservative nightly automation (`automation.*` config, all opt-in): periodic rescans, shortest-first transcription of missing books capped by `max_concurrent_jobs`, per-book attempt limits with failure cooldown, and optional non-overwriting auto-publish that reuses the exact human publish path.
+- Batch transcribe endpoint (`POST /api/inventory/batch-transcribe`) with per-item queued/skipped/failed results.
+
 ## 0.3.1
 
 - Replace per-job whole-document JSON rewrites with an embedded SQLite store (`DATA_DIR/transcriber.db`, pure-Go driver, WAL mode). Job metadata and an append-only event log are now database rows; audio/chunk/transcript artifacts remain plain files.

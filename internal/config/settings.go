@@ -38,6 +38,19 @@ type FileConfig struct {
 	Server         ServerFileConfig         `yaml:"server" json:"server"`
 	Transcription  TranscriptionFileConfig  `yaml:"transcription" json:"transcription"`
 	Audiobookshelf AudiobookshelfFileConfig `yaml:"audiobookshelf" json:"audiobookshelf"`
+	Automation     AutomationFileConfig     `yaml:"automation" json:"automation"`
+}
+
+// AutomationFileConfig controls the conservative library automation loop. It
+// is deliberately opt-in: with enabled=false nothing scans or transcribes on
+// its own.
+type AutomationFileConfig struct {
+	Enabled           bool   `yaml:"enabled" json:"enabled"`
+	ScanInterval      string `yaml:"scan_interval" json:"scan_interval"`
+	MaxConcurrentJobs int    `yaml:"max_concurrent_jobs" json:"max_concurrent_jobs"`
+	MaxAttempts       int    `yaml:"max_attempts" json:"max_attempts"`
+	FailureCooldown   string `yaml:"failure_cooldown" json:"failure_cooldown"`
+	AutoPublish       bool   `yaml:"auto_publish" json:"auto_publish"`
 }
 
 type ServerFileConfig struct {
@@ -106,6 +119,12 @@ var fieldDefs = []fieldDef{
 	{Path: "transcription.chunk_target_duration", Section: "Long-file chunking", Label: "Target chunk duration", Type: "duration", Env: []string{"CHUNK_TARGET_DURATION"}, Help: "Nominal length of each chunk, for example 20m. Silence midpoints shift actual boundaries slightly."},
 	{Path: "transcription.chunk_min_file_duration", Section: "Long-file chunking", Label: "Minimum chunked file duration", Type: "duration", Env: []string{"CHUNK_MIN_FILE_DURATION"}, Help: "Files shorter than this transcribe whole. Example: 45m."},
 	{Path: "transcription.ffmpeg_path", Section: "Long-file chunking", Label: "ffmpeg path", Type: "string", Env: []string{"FFMPEG_PATH"}, Help: "Optional explicit ffmpeg binary path. Empty uses PATH lookup. Chunking silently degrades to whole-file transcription when ffmpeg is unavailable."},
+	{Path: "automation.enabled", Section: "Nightly automation", Label: "Automation enabled", Type: "bool", Env: []string{"AUTOMATION_ENABLED"}, Help: "Opt-in conservative automation: periodically scan library coverage and transcribe missing books, shortest first. Requires Audiobookshelf configuration."},
+	{Path: "automation.scan_interval", Section: "Nightly automation", Label: "Scan interval", Type: "duration", Env: []string{"AUTOMATION_SCAN_INTERVAL"}, Help: "How often library coverage is rescanned, for example 24h."},
+	{Path: "automation.max_concurrent_jobs", Section: "Nightly automation", Label: "Max concurrent automated jobs", Type: "int", Env: []string{"AUTOMATION_MAX_JOBS"}, Help: "How many automation-created transcription jobs may run at once. Keep at 1 for a single Whisper backend."},
+	{Path: "automation.max_attempts", Section: "Nightly automation", Label: "Max attempts per book", Type: "int", Env: []string{"AUTOMATION_MAX_ATTEMPTS"}, Help: "Automatic attempts before a book is left alone. Manual transcription is always still possible."},
+	{Path: "automation.failure_cooldown", Section: "Nightly automation", Label: "Failure cooldown", Type: "duration", Env: []string{"AUTOMATION_FAILURE_COOLDOWN"}, Help: "How long a failed book waits before automation retries it, for example 24h."},
+	{Path: "automation.auto_publish", Section: "Nightly automation", Label: "Auto-publish sidecars", Type: "bool", Env: []string{"AUTOMATION_AUTO_PUBLISH"}, Help: "Automatically publish VTT/SRT sidecars for automation-completed jobs. Never overwrites existing sidecars; requires validated library roots."},
 	{Path: "audiobookshelf.server", Section: "Audiobookshelf", Label: "Audiobookshelf server", Type: "string", Env: []string{"ABS_SERVER", "AUDIOBOOKSHELF_URL"}, Help: "Audiobookshelf base URL. Leave empty to disable integration."},
 	{Path: "audiobookshelf.api_key", Section: "Audiobookshelf", Label: "Audiobookshelf API key", Type: "secret", Env: []string{"ABS_API_KEY", "AUDIOBOOKSHELF_API_KEY"}, Secret: true, Help: "Audiobookshelf API token. Values are write-only in this interface."},
 	{Path: "audiobookshelf.library_roots", Section: "Audiobookshelf", Label: "Library roots", Type: "stringList", Env: []string{"ABS_LIBRARY_ROOTS"}, Help: "Comma-separated local/container library roots permitted for direct reads and sidecar publishing."},
@@ -414,6 +433,19 @@ func validateFileConfig(cfg *FileConfig) error {
 	}
 	if minimum, err := time.ParseDuration(transcription.ChunkMinFileDuration); err != nil || minimum <= 0 {
 		problems = errors.Join(problems, errors.New("transcription.chunk_min_file_duration must be a positive Go duration"))
+	}
+	automation := cfg.Automation
+	if scan, err := time.ParseDuration(automation.ScanInterval); err != nil || scan < time.Minute {
+		problems = errors.Join(problems, errors.New("automation.scan_interval must be a Go duration of at least 1m"))
+	}
+	if cooldown, err := time.ParseDuration(automation.FailureCooldown); err != nil || cooldown < time.Minute {
+		problems = errors.Join(problems, errors.New("automation.failure_cooldown must be a Go duration of at least 1m"))
+	}
+	if automation.MaxConcurrentJobs < 1 {
+		problems = errors.Join(problems, errors.New("automation.max_concurrent_jobs must be at least 1"))
+	}
+	if automation.MaxAttempts < 1 {
+		problems = errors.Join(problems, errors.New("automation.max_attempts must be at least 1"))
 	}
 
 	shelf := cfg.Audiobookshelf

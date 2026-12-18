@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,11 +43,6 @@ type publishResponse struct {
 // sidecars, requires validated direct library access, and never modifies or
 // deletes source media.
 func (s *Server) handlePublishJob(w http.ResponseWriter, r *http.Request) {
-	// Publish writes into shared library directories and then records state on
-	// the job. Serialize operations so concurrent clicks cannot interleave
-	// overwrite decisions and persisted per-file results.
-	s.publishMu.Lock()
-	defer s.publishMu.Unlock()
 	if !s.requireABS(w) {
 		return
 	}
@@ -85,13 +81,26 @@ func (s *Server) handlePublishJob(w http.ResponseWriter, r *http.Request) {
 		scan = *request.Scan
 	}
 
+	response := s.publishJobSidecars(r.Context(), job, formats, request.Overwrite, scan)
+	writeJSON(w, http.StatusOK, response)
+}
+
+// publishJobSidecars performs the publish workflow outside HTTP handling so
+// the automation scheduler can use exactly the same conservative path. It
+// persists per-file state on the job and optionally triggers an ABS rescan.
+func (s *Server) publishJobSidecars(ctx context.Context, job Job, formats []string, overwrite, scan bool) publishResponse {
+	// Publish writes into shared library directories and then records state on
+	// the job. Serialize operations so concurrent publishers (human or
+	// automation) cannot interleave overwrite decisions and persisted results.
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
 	results := make([]publishFileResult, 0, len(job.Files))
 	anyWritten := false
 	anyFailed := false
 	var stateError error
 	for index, audioFile := range job.Files {
 		result := publishFileResult{Index: index + 1, Name: audioFile.Name}
-		formatsWritten, err := s.publishOneFile(job, index, formats, request.Overwrite)
+		formatsWritten, err := s.publishOneFile(job, index, formats, overwrite)
 		if err != nil {
 			// publishOneFile returns formats that were successfully renamed before
 			// the failure. Do not erase that evidence: silently omitting it would
@@ -145,13 +154,13 @@ func (s *Server) handlePublishJob(w http.ResponseWriter, r *http.Request) {
 		response.StateError = "publish state persistence failed: " + s.redactConfiguredError(stateError).Error()
 	}
 	if anyWritten && scan {
-		if err := s.config.ABSClient.ScanItem(r.Context(), job.ABS.ItemID); err != nil {
+		if err := s.config.ABSClient.ScanItem(ctx, job.ABS.ItemID); err != nil {
 			response.ScanError = s.redactConfiguredError(err).Error()
 		} else {
 			response.ScanTriggered = true
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response
 }
 
 func normalizePublishFormats(formats []string) ([]string, error) {
