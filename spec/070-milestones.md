@@ -96,6 +96,29 @@ Acceptance criteria:
 - AudioBooth naming expectations are satisfied — exact-basename file-relative sidecars verified in live ABS `libraryFiles`; client playback pending
 - absolute local paths are not exposed through public API responses — done
 
+## Milestone 4.5 — silence-aware long-file chunking
+
+Status: implemented
+
+Scope:
+
+- ffmpeg/ffprobe-based duration probing, silence detection, and stream-copy chunk extraction
+- silence-midpoint zero-overlap chunk planning with hard-cut fallback
+- durable per-chunk raw artifacts plus chunk manifest with fingerprinted resume
+- drift-free chunk timestamp rebasing by nominal source offsets
+- chunking configuration (`chunking_enabled`, `chunk_target_duration`, `chunk_min_file_duration`, `ffmpeg_path`)
+- per-chunk progress in job state and activity timeline
+- container image ffmpeg runtime dependency
+
+Acceptance criteria:
+
+- planner unit tests prove boundary selection, widening search, and hard-cut fallback
+- multi-hour files produce steady per-chunk progress events instead of a single hours-long backend wait
+- retried/resumed jobs reuse completed chunk artifacts when the plan fingerprint matches
+- merged chunk timestamps rebase by nominal offsets with no cumulative drift
+- behavior without ffmpeg degrades gracefully to whole-file transcription
+- the published container image contains ffmpeg/ffprobe
+
 ## Milestone 5 — inventory and nightly automation
 
 Status: partial — manual read-only inventory scanning is implemented by `transcriber-inventory`; server-side inventory state, scheduling, and automatic publishing are not
@@ -146,11 +169,11 @@ Possible scope:
 
 - capacity-aware parallel scheduling
 - parallel parts with deterministic merge ordering
-- careful overlapped chunking after boundary semantics are fully tested
+- parallel chunk transcription across backends (silence-aware sequential chunking landed in Milestone 4.5)
 - throughput estimates and ETA
 - retention/cleanup policies
 
-Chunking shall not start until the overlap/merge semantics in [020-transcription-pipeline.md](020-transcription-pipeline.md#tp-9-fixed-size-chunking--specified-deferred) are implemented and tested.
+Parallel chunk scheduling builds on the sequential silence-aware chunking pipeline in [020-transcription-pipeline.md](020-transcription-pipeline.md#tp-9-silence-aware-chunking--implemented).
 
 ## Milestone 9 — public release engineering
 

@@ -514,7 +514,7 @@ async function renderDetail(job) {
     return `
       <div class="file-row${playbackSelected ? ' playback-selected' : ''}">
         <span title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
-        <span>${escapeHtml(file.status)} · ${formatBytes(file.size)}${file.publish_status ? ` · publish: ${escapeHtml(file.publish_status)}` : ''}${playButton}${downloads}</span>
+        <span>${escapeHtml(file.status)} · ${formatBytes(file.size)}${file.chunk_count ? ` · chunks ${file.completed_chunks || 0}/${file.chunk_count}` : ''}${file.publish_status ? ` · publish: ${escapeHtml(file.publish_status)}` : ''}${playButton}${downloads}</span>
       </div>`;
   }).join('');
   for (const button of el.filesList.querySelectorAll('.file-play')) {

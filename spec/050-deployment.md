@@ -42,7 +42,7 @@ Defaults must remain environment-neutral. Real backend URLs, hostnames, reverse-
 
 ## Docker — implemented
 
-The Dockerfile produces a static non-root scratch image with `/data` plus `/config` volumes. Release builds cross-compile for `linux/amd64` and `linux/arm64`, inject version/commit/build-date metadata, include CA certificates and license notices, and expose an exec-form healthcheck using the same binary. See [140-release.md](140-release.md) for publication requirements. Production deployments should set `WHISPER_ENDPOINT` or `WHISPER_ENDPOINTS` explicitly; the default `localhost` backend is only a safe local-development fallback. Deployments that publish sidecars must also mount the Audiobookshelf library storage into the container and configure `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP` consistently.
+The Dockerfile produces a non-root image based on a minimal Alpine runtime with ffmpeg/ffprobe installed (required for silence-aware long-file chunking), `/data` plus `/config` volumes. Release builds cross-compile for `linux/amd64` and `linux/arm64`, inject version/commit/build-date metadata, include CA certificates and license notices, and expose an exec-form healthcheck using the same binary. See [140-release.md](140-release.md) for publication requirements. Production deployments should set `WHISPER_ENDPOINT` or `WHISPER_ENDPOINTS` explicitly; the default `localhost` backend is only a safe local-development fallback. Deployments that publish sidecars must also mount the Audiobookshelf library storage into the container and configure `ABS_LIBRARY_ROOTS`/`ABS_PATH_MAP` consistently.
 
 ## Deployment topology — specified
 

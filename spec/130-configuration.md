@@ -98,5 +98,6 @@ Existing environment variables remain supported:
 - `ABS_SERVER`, `ABS_API_KEY`, `ABS_LIBRARY_ROOTS`, `ABS_PATH_MAP`
 - legacy `AUDIOBOOKSHELF_*` aliases
 - server operational variables documented in [050-deployment.md](050-deployment.md)
+- chunking variables: `CHUNKING_ENABLED`, `CHUNK_TARGET_DURATION`, `CHUNK_MIN_FILE_DURATION`, `FFMPEG_PATH`
 
 The first YAML schema shall map these concepts without requiring operators to abandon environment-only deployment.

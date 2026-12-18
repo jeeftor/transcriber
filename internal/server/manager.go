@@ -20,6 +20,7 @@ import (
 )
 
 type Manager struct {
+	chunking             ChunkingConfig
 	store                *Store
 	backends             []Backend
 	absClient            *abs.Client
@@ -222,6 +223,9 @@ func (m *Manager) Retry(id string) error {
 			j.Files[i].Status = StatusQueued
 			j.Files[i].Duration = 0
 			j.Files[i].SegmentCount = 0
+			// ChunkCount/CompletedChunks are deliberately preserved: durable
+			// chunk artifacts survive retry, and the manifest fingerprint check
+			// decides whether they can be reused.
 		}
 	}); err != nil {
 		return err
@@ -352,15 +356,23 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		var part transcribe.Transcript
 		var raw []byte
 		if err == nil {
-			displayName := safeFilename(prepared.Name)
-			_ = m.store.Update(id, func(j *Job) {
-				j.Message = fmt.Sprintf("transcribing file %d of %d on %s: %s", index+1, len(j.Files), backend.Name, prepared.Name)
-				appendJobEvent(j, "transcribe", fmt.Sprintf("sent %.1f MB to %s using %s; waiting for backend response", float64(prepared.Size)/(1024*1024), backend.Name, job.Model), index+1, prepared.Name)
-			})
-			transcribeStarted := time.Now()
-			part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
-			if err == nil {
-				m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Since(transcribeStarted).Round(time.Second)), index+1, prepared.Name)
+			chunked := false
+			var probeDuration float64
+			probeDuration, chunked = m.shouldChunk(fileCtx, prepared)
+			if chunked {
+				m.addJobEvent(id, "chunk-probe", fmt.Sprintf("probed duration %s exceeds chunking threshold; using silence-aware chunking", formatSeconds(probeDuration)), index+1, prepared.Name)
+				part, raw, err = m.transcribeFileChunked(fileCtx, id, index, prepared, backend, &job, probeDuration)
+			} else {
+				displayName := safeFilename(prepared.Name)
+				_ = m.store.Update(id, func(j *Job) {
+					j.Message = fmt.Sprintf("transcribing file %d of %d on %s: %s", index+1, len(j.Files), backend.Name, prepared.Name)
+					appendJobEvent(j, "transcribe", fmt.Sprintf("sent %.1f MB to %s using %s; waiting for backend response", float64(prepared.Size)/(1024*1024), backend.Name, job.Model), index+1, prepared.Name)
+				})
+				transcribeStarted := time.Now()
+				part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
+				if err == nil {
+					m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Since(transcribeStarted).Round(time.Second)), index+1, prepared.Name)
+				}
 			}
 			if err == nil {
 				var after audioFingerprint

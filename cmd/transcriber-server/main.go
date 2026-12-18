@@ -16,6 +16,7 @@ import (
 	"github.com/jeeftor/transcriber/internal/abs"
 	"github.com/jeeftor/transcriber/internal/buildinfo"
 	"github.com/jeeftor/transcriber/internal/config"
+	"github.com/jeeftor/transcriber/internal/media"
 	"github.com/jeeftor/transcriber/internal/server"
 )
 
@@ -104,6 +105,26 @@ func main() {
 	}
 	manager := server.NewManager(store, backends, cfg.Server.Workers, transcriptionTimeout, cfg.Transcription.VTTWordTimestamps)
 	manager.SetABSClient(absClient)
+
+	chunkTarget, err := time.ParseDuration(cfg.Transcription.ChunkTargetDuration)
+	if err != nil {
+		log.Fatalf("parse chunk target duration: %v", err)
+	}
+	chunkMin, err := time.ParseDuration(cfg.Transcription.ChunkMinFileDuration)
+	if err != nil {
+		log.Fatalf("parse chunk minimum file duration: %v", err)
+	}
+	chunking := server.ChunkingConfig{Enabled: cfg.Transcription.ChunkingEnabled, Target: chunkTarget, MinFileLength: chunkMin}
+	if cfg.Transcription.ChunkingEnabled {
+		tools, err := media.FindTools(cfg.Transcription.FFmpegPath)
+		if err != nil {
+			log.Printf("chunking degraded: %v; long files will transcribe whole", err)
+		} else {
+			chunking.Tools = tools
+			log.Printf("silence-aware chunking enabled: target %s, minimum file %s", chunkTarget, chunkMin)
+		}
+	}
+	manager.SetChunking(chunking)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

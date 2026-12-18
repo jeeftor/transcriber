@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add silence-aware long-file chunking: files longer than `chunk_min_file_duration` (default 45m) are split at detected silence midpoints into ~20-minute chunks and transcribed piecewise, so multi-day books survive backend per-request timeouts, show steady per-chunk progress, and resume completed chunks after retry or restart.
+- Add chunking configuration: `transcription.chunking_enabled`, `chunk_target_duration`, `chunk_min_file_duration`, `ffmpeg_path` with `CHUNKING_ENABLED`/`CHUNK_TARGET_DURATION`/`CHUNK_MIN_FILE_DURATION`/`FFMPEG_PATH` environment variables.
+- Chunk timestamps rebase by nominal source-file offsets with no cumulative drift; merged file duration comes from ffprobe.
+- The container image now ships ffmpeg/ffprobe on an Alpine runtime instead of scratch. Image size grows accordingly; chunking is required functionality.
+- File rows in the job detail UI show per-file chunk completion counts.
+
 ## 0.1.2
 
 - Correct the pinned Compose example for the feature release line. Contains the same job activity timeline and branding functionality intended for 0.1.0. Uses 0.1.2 because 0.1.1 already existed in pre-rename release history.

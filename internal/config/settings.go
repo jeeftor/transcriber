@@ -49,10 +49,14 @@ type ServerFileConfig struct {
 }
 
 type TranscriptionFileConfig struct {
-	Endpoints         []string `yaml:"endpoints" json:"endpoints"`
-	Model             string   `yaml:"model" json:"model"`
-	APIKey            string   `yaml:"api_key" json:"-"`
-	VTTWordTimestamps bool     `yaml:"vtt_word_timestamps" json:"vtt_word_timestamps"`
+	Endpoints            []string `yaml:"endpoints" json:"endpoints"`
+	Model                string   `yaml:"model" json:"model"`
+	APIKey               string   `yaml:"api_key" json:"-"`
+	VTTWordTimestamps    bool     `yaml:"vtt_word_timestamps" json:"vtt_word_timestamps"`
+	ChunkingEnabled      bool     `yaml:"chunking_enabled" json:"chunking_enabled"`
+	ChunkTargetDuration  string   `yaml:"chunk_target_duration" json:"chunk_target_duration"`
+	ChunkMinFileDuration string   `yaml:"chunk_min_file_duration" json:"chunk_min_file_duration"`
+	FFmpegPath           string   `yaml:"ffmpeg_path" json:"ffmpeg_path"`
 }
 
 type AudiobookshelfFileConfig struct {
@@ -98,6 +102,10 @@ var fieldDefs = []fieldDef{
 	{Path: "transcription.model", Section: "Transcription backends", Label: "Whisper model", Type: "string", Env: []string{"WHISPER_MODEL", "LEMONADE_TRANSCRIBE_MODEL"}, Help: "Model name sent to the transcription backend. Whisper-Large-v3-Turbo is needed for timestamped output on Lemonade."},
 	{Path: "transcription.api_key", Section: "Transcription backends", Label: "Whisper API key", Type: "secret", Env: []string{"WHISPER_API_KEY", "LEMONADE_API_KEY"}, Secret: true, Help: "Optional bearer token for the transcription backend. Values are write-only in this interface."},
 	{Path: "transcription.vtt_word_timestamps", Section: "Transcription backends", Label: "Word-level WebVTT", Type: "bool", Env: []string{"VTT_WORD_TIMESTAMPS"}, Help: "Emit inline word timestamp tags in WebVTT when the backend returns word timings."},
+	{Path: "transcription.chunking_enabled", Section: "Long-file chunking", Label: "Chunking enabled", Type: "bool", Env: []string{"CHUNKING_ENABLED"}, Help: "Split very long audio files at silence midpoints so transcription survives backend timeouts and shows granular progress."},
+	{Path: "transcription.chunk_target_duration", Section: "Long-file chunking", Label: "Target chunk duration", Type: "duration", Env: []string{"CHUNK_TARGET_DURATION"}, Help: "Nominal length of each chunk, for example 20m. Silence midpoints shift actual boundaries slightly."},
+	{Path: "transcription.chunk_min_file_duration", Section: "Long-file chunking", Label: "Minimum chunked file duration", Type: "duration", Env: []string{"CHUNK_MIN_FILE_DURATION"}, Help: "Files shorter than this transcribe whole. Example: 45m."},
+	{Path: "transcription.ffmpeg_path", Section: "Long-file chunking", Label: "ffmpeg path", Type: "string", Env: []string{"FFMPEG_PATH"}, Help: "Optional explicit ffmpeg binary path. Empty uses PATH lookup. Chunking silently degrades to whole-file transcription when ffmpeg is unavailable."},
 	{Path: "audiobookshelf.server", Section: "Audiobookshelf", Label: "Audiobookshelf server", Type: "string", Env: []string{"ABS_SERVER", "AUDIOBOOKSHELF_URL"}, Help: "Audiobookshelf base URL. Leave empty to disable integration."},
 	{Path: "audiobookshelf.api_key", Section: "Audiobookshelf", Label: "Audiobookshelf API key", Type: "secret", Env: []string{"ABS_API_KEY", "AUDIOBOOKSHELF_API_KEY"}, Secret: true, Help: "Audiobookshelf API token. Values are write-only in this interface."},
 	{Path: "audiobookshelf.library_roots", Section: "Audiobookshelf", Label: "Library roots", Type: "stringList", Env: []string{"ABS_LIBRARY_ROOTS"}, Help: "Comma-separated local/container library roots permitted for direct reads and sidecar publishing."},
@@ -401,6 +409,12 @@ func validateFileConfig(cfg *FileConfig) error {
 	if strings.TrimSpace(transcription.Model) == "" {
 		problems = errors.Join(problems, errors.New("transcription.model must not be empty"))
 	}
+	if target, err := time.ParseDuration(transcription.ChunkTargetDuration); err != nil || target < time.Minute {
+		problems = errors.Join(problems, errors.New("transcription.chunk_target_duration must be a Go duration of at least 1m"))
+	}
+	if minimum, err := time.ParseDuration(transcription.ChunkMinFileDuration); err != nil || minimum <= 0 {
+		problems = errors.Join(problems, errors.New("transcription.chunk_min_file_duration must be a positive Go duration"))
+	}
 
 	shelf := cfg.Audiobookshelf
 	if shelf.Server != "" && !validHTTPURL(shelf.Server) {
@@ -461,6 +475,14 @@ func fieldValue(cfg *FileConfig, path string) any {
 		return cfg.Transcription.APIKey
 	case "transcription.vtt_word_timestamps":
 		return cfg.Transcription.VTTWordTimestamps
+	case "transcription.chunking_enabled":
+		return cfg.Transcription.ChunkingEnabled
+	case "transcription.chunk_target_duration":
+		return cfg.Transcription.ChunkTargetDuration
+	case "transcription.chunk_min_file_duration":
+		return cfg.Transcription.ChunkMinFileDuration
+	case "transcription.ffmpeg_path":
+		return cfg.Transcription.FFmpegPath
 	case "audiobookshelf.server":
 		return cfg.Audiobookshelf.Server
 	case "audiobookshelf.api_key":
@@ -494,6 +516,14 @@ func setFieldValue(cfg *FileConfig, path string, value any) error {
 		cfg.Transcription.APIKey = value.(string)
 	case "transcription.vtt_word_timestamps":
 		cfg.Transcription.VTTWordTimestamps = value.(bool)
+	case "transcription.chunking_enabled":
+		cfg.Transcription.ChunkingEnabled = value.(bool)
+	case "transcription.chunk_target_duration":
+		cfg.Transcription.ChunkTargetDuration = value.(string)
+	case "transcription.chunk_min_file_duration":
+		cfg.Transcription.ChunkMinFileDuration = value.(string)
+	case "transcription.ffmpeg_path":
+		cfg.Transcription.FFmpegPath = value.(string)
 	case "audiobookshelf.server":
 		cfg.Audiobookshelf.Server = value.(string)
 	case "audiobookshelf.api_key":

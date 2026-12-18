@@ -11,6 +11,10 @@ transcription:
   model: Whisper-Large-v3-Turbo
   api_key: ""
   vtt_word_timestamps: true
+  chunking_enabled: true
+  chunk_target_duration: 20m
+  chunk_min_file_duration: 45m
+  ffmpeg_path: ""
 
 audiobookshelf:
   server: ""

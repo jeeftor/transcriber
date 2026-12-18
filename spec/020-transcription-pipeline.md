@@ -1,6 +1,6 @@
 # Transcription Pipeline Specification
 
-Status: merged/per-file artifact contract and coarse operator activity timeline implemented; long-book chunking specified as future work  
+Status: merged/per-file artifact contract, coarse operator activity timeline, and silence-aware long-file chunking implemented  
 Parent: [000-master.md](000-master.md)
 
 ## Pipeline overview
@@ -59,21 +59,22 @@ The UI shall show upload progress, per-file completion state, elapsed running ti
 
 Backend batch transcription does not expose intra-file byte/segment progress, so the timeline intentionally records pipeline phase transitions and backend wait/response durations instead of inventing a percentage. A single long file can therefore remain in the `transcribe` stage for an extended time; future progress estimation may use measured backend throughput.
 
-### TP-9: Fixed-size chunking — specified, deferred
+### TP-9: Silence-aware chunking — implemented
 
-Long-book chunking is not part of Milestone 1. whisper.cpp already performs long-form transcription internally, and naive chunking can harm quality.
+Long audio files shall be split into independently transcribed chunks when their probed duration exceeds the configured threshold. This exists because real deployments enforce per-request timeouts (Lemonade's `global_timeout` killed a 26.5-hour book after 30 minutes), because chunk completion gives genuine progress granularity for multi-hour files, and because durable per-chunk artifacts bound the cost of retrying a failure near the end of a very long book.
 
-Any future chunking implementation shall specify:
+Required behavior:
 
-- decode/normalization format
-- chunk duration and overlap duration
-- chapter-announcement boundary behavior
-- overlap duplicate detection and resolution
-- word/segment rebasing rules
-- backend parallelism limits
-- golden-file tests proving no duplicate or missing text at boundaries
-
-Chunking may be introduced for progress granularity, memory control, or backend parallelism only after those behaviors are defined.
+- **Boundary strategy: silence midpoint, zero overlap.** Chunk boundaries shall be placed at the midpoint of detected silence intervals near evenly-spaced target times, using ffmpeg's `silencedetect` filter. Because speech is never split at a silence midpoint, chunks abut with no overlap and no duplicate-text detection is required. This deliberately avoids the overlap/dedup problem class entirely.
+- **Silence search.** For each ideal boundary time, scan a window (initially ±90 seconds, widening progressively when nothing is found) with `silencedetect` at noise floor -45 dB and minimum silence duration 0.5 seconds. Choose the silence interval whose midpoint is closest to the ideal boundary. If no silence is found even in the widest window, fall back to a hard cut at the ideal time; this worst case may garble one word and is documented operator-visible behavior in the chunk manifest.
+- **Chapter/cue integration.** Future work may prefer embedded chapter or cue-sheet boundaries when they land near ideal times. Audiobookshelf chapter data is not reliable enough to be required (real libraries expose zero chapters for cue-indexed books), so silence detection remains the authoritative mechanism.
+- **Extraction.** Chunks shall be extracted with ffmpeg stream copy (`-ss`/`-to`, no re-encode) into per-job temporary storage. Millisecond-scale cut imprecision is masked by the silence midpoint and is irrelevant to transcription quality. Extraction artifacts are intermediates, not durable outputs; they may be deleted after their chunk transcribes successfully.
+- **Timestamp rebasing, no cumulative drift.** Each chunk's segment and word timestamps shall be rebased by that chunk's nominal start time in the source file — never by cumulative backend-reported chunk durations, which can drift. The merged per-file transcript duration shall be the probed source duration.
+- **Durable per-chunk artifacts and resume.** Each chunk's raw backend response shall be written atomically to `parts/NNN-cMM.json` before the next chunk starts, and a chunk manifest `parts/NNN-chunks.json` shall record the plan (boundary times, parameters, fingerprint) and completion state. Retried or restarted jobs shall reuse completed chunk artifacts when the manifest fingerprint matches the current plan instead of re-transcribing them.
+- **Configuration.** `transcription.chunking_enabled` (default true), `transcription.chunk_target_duration` (default 20m), and `transcription.chunk_min_file_duration` (default 45m — shorter files transcribe whole). The ffmpeg binary path is configurable through `FFMPEG_PATH`/`transcription.ffmpeg_path` with PATH lookup as default. When ffmpeg is unavailable, chunking degrades gracefully to whole-file transcription with an operator-visible event.
+- **Progress.** Per-chunk completion shall update file/job progress state and the activity timeline so a 26-hour file shows steady forward motion instead of one hours-long backend wait.
+- **Ordering.** Chunks of one file are transcribed sequentially in time order. Parallel chunk transcription across backends is future scaling work.
+- **Timeout.** The configured transcription timeout continues to apply per file, not per chunk.
 
 ### TP-10: Timeouts — implemented
 
@@ -89,7 +90,10 @@ DATA_DIR/
       0001-<original-name>
       0002-<original-name>
     parts/
-      001.json              # raw backend response for input file 1
+      001.json              # merged per-file response for input file 1
+      001-chunks.json       # chunk plan/manifest when file 1 was chunked
+      001-c01.json          # raw backend response for chunk 1 of file 1
+      001-c02.json
       002.json
     files/
       001.json              # normalized file-relative transcript artifacts

@@ -21,7 +21,9 @@ RUN sh scripts/runtime-licenses.sh /out/licenses
 RUN mkdir -p /out/volume-seed/config /out/volume-seed/data \
     && chmod 0700 /out/volume-seed/config /out/volume-seed/data
 
-FROM scratch
+# Alpine runtime: ffmpeg/ffprobe are required for silence-aware long-file
+# chunking. The Go binary itself is fully static; only ffmpeg needs libc.
+FROM alpine:3.23
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
@@ -33,9 +35,11 @@ LABEL org.opencontainers.image.title="Transcriber" \
       org.opencontainers.image.revision="${COMMIT}" \
       org.opencontainers.image.licenses="MIT"
 
+RUN apk add --no-cache ffmpeg ca-certificates \
+    && adduser -D -u 10001 transcriber
+
 COPY --from=build /out/transcriber-server /transcriber-server
 COPY --from=build /out/licenses /licenses
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY LICENSE /
 COPY --from=build --chown=10001:10001 /out/volume-seed/ /
 VOLUME ["/config", "/data"]

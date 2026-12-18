@@ -31,6 +31,8 @@ type AudioFile struct {
 	Status           JobStatus        `json:"status"`
 	Duration         float64          `json:"duration,omitempty"`
 	SegmentCount     int              `json:"segment_count,omitempty"`
+	ChunkCount       int              `json:"chunk_count,omitempty"`
+	CompletedChunks  int              `json:"completed_chunks,omitempty"`
 	Source           *AudioFileSource `json:"source,omitempty"`
 	PublishStatus    string           `json:"publish_status,omitempty"`
 	PublishedFormats []string         `json:"published_formats,omitempty"`
