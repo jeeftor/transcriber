@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jeeftor/transcriber/internal/epub"
@@ -27,6 +28,32 @@ type correctionArtifact struct {
 	Corrections   []transcribe.Correction `json:"corrections"`
 	TotalFixed    int                     `json:"total_replacements"`
 	CorrectedAt   time.Time               `json:"corrected_at"`
+	Comparison    *epubComparison         `json:"comparison,omitempty"`
+}
+
+type epubComparison struct {
+	Duration      float64 `json:"duration_seconds"`
+	TotalCues     int     `json:"total_cues"`
+	ChangedCues   int     `json:"changed_cues"`
+	ChangedByTime [12]int `json:"changed_by_time"`
+}
+
+func compareEPUBCorrections(original, corrected transcribe.Transcript, wordVTT bool) *epubComparison {
+	comparison := &epubComparison{Duration: original.Duration, TotalCues: len(original.Segments)}
+	for i, cue := range original.Segments {
+		updated := corrected.Segments[i]
+		if cue.Text == updated.Text && (!wordVTT || slices.Equal(cue.Words, updated.Words)) {
+			continue
+		}
+		comparison.ChangedCues++
+		if comparison.Duration > 0 {
+			count := len(comparison.ChangedByTime)
+			position := min(1, max(0, cue.Start)/comparison.Duration)
+			bucket := min(count-1, int(position*float64(count)))
+			comparison.ChangedByTime[bucket]++
+		}
+	}
+	return comparison
 }
 
 // applyEbookCorrection runs the conservative vocabulary-correction pass for
@@ -164,6 +191,7 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 	}
 	corrections := transcribe.CorrectTranscript(&correctedMerged, book, vocabulary)
 	if len(corrections) == 0 {
+		m.addJobEvent(id, "epub-compare", fmt.Sprintf("EPUB vocabulary comparison changed 0 of %d transcript cues", len(merged.Segments)), 0, "")
 		return nil
 	}
 	correctedParts := make([]transcribe.Transcript, 0, len(parts))
@@ -193,6 +221,7 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 		Corrections:   corrections,
 		TotalFixed:    total,
 		CorrectedAt:   time.Now().UTC(),
+		Comparison:    compareEPUBCorrections(merged, correctedMerged, m.wordVTT),
 	}
 	if err := writeCorrectedOutputs(jobDir, correctedMerged, correctedParts, job.Files, m.wordVTT); err != nil {
 		m.addJobEvent(id, "correction", "corrected artifact write failed", 0, "")
@@ -207,9 +236,9 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 		m.addJobEvent(id, "correction", "correction report write failed", 0, "")
 		return nil
 	}
-	m.addJobEvent(id, "correction", fmt.Sprintf("applied %d vocabulary corrections (%d distinct) using backing ebook", total, len(corrections)), 0, "")
 	_ = m.store.Update(id, func(j *Job) {
 		j.CorrectionCount = total
+		appendJobEvent(j, "epub-compare", fmt.Sprintf("EPUB vocabulary corrections changed %d of %d transcript cues", artifact.Comparison.ChangedCues, artifact.Comparison.TotalCues), 0, "")
 	})
 	return &artifact
 }

@@ -2,7 +2,7 @@ name: transcriber
 
 services:
   transcriber:
-    image: ghcr.io/jeeftor/transcriber-server:0.14.5
+    image: ghcr.io/jeeftor/transcriber-server:0.14.6
     container_name: transcriber
     read_only: true
     environment:

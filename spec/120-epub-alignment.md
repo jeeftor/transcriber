@@ -15,6 +15,8 @@ Correction uses an explicit manual EPUB pairing first, then an attached EPUB, th
 
 EPUB parsing failure shall never block ordinary transcription.
 
+The correction artifact includes an Activity comparison with the number of changed and total transcript cues, plus counts of changed cues in twelve equal time windows. The detailed replacement report remains available in EPUB corrections. Earlier reports can be updated using the job's correction action.
+
 ## EP-2: Parsing scope
 
 Implemented initial parsing uses Go standard library primitives where practical:

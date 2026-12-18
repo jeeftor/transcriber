@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.6
+
+- Show where EPUB vocabulary corrections changed transcript cues in the job's Activity log, with a timeline and before-and-after examples.
+
 ## 0.14.5
 
 - Show the actual audio position and file number during silence detection. The progress bar switches to completed transcription progress after chunk planning.
