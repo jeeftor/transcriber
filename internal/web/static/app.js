@@ -78,6 +78,12 @@ const el = {
   settingsDiscard: document.getElementById('settingsDiscard'),
   refreshButton: document.getElementById('refreshButton'),
   jobsList: document.getElementById('jobsList'),
+  chaptersPanel: document.getElementById('chaptersPanel'),
+  chaptersMeta: document.getElementById('chaptersMeta'),
+  chaptersList: document.getElementById('chaptersList'),
+  chaptersUpload: document.getElementById('chaptersUpload'),
+  chaptersDetect: document.getElementById('chaptersDetect'),
+  chaptersStatus: document.getElementById('chaptersStatus'),
   emptyDetail: document.getElementById('emptyDetail'),
   jobDetail: document.getElementById('jobDetail'),
   detailTitle: document.getElementById('detailTitle'),
@@ -252,6 +258,138 @@ function setWorkflow(workflow, updateHash = true) {
   }
 }
 
+
+
+function formatChapterTime(seconds) {
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+async function loadChapters(job) {
+  state.chaptersJob = job;
+  state.chapters = null;
+  el.chaptersPanel.classList.add('hidden');
+  el.chaptersUpload.classList.add('hidden');
+  el.chaptersStatus.textContent = '';
+  el.chaptersDetect.classList.toggle('hidden', !(job && job.status === 'complete'));
+  if (job && job.status === 'complete') {
+    el.chaptersPanel.classList.remove('hidden');
+  }
+  if (!job || !job.chapter_count) return;
+  try {
+    const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/chapters`);
+    state.chapters = artifact;
+    renderChapters(job, artifact);
+  } catch (error) {
+    if (!/404|not found/i.test(error.message)) {
+      el.chaptersStatus.textContent = `chapters unavailable: ${error.message}`;
+    }
+  }
+}
+
+function renderChapters(job, artifact) {
+  if (!artifact || !artifact.candidates || artifact.candidates.length === 0) {
+    el.chaptersPanel.classList.add('hidden');
+    return;
+  }
+  el.chaptersPanel.classList.remove('hidden');
+  const sourceLabels = { cue: 'cue sheet', embedded: 'embedded metadata', transcript: 'transcript heuristics' };
+  el.chaptersMeta.textContent = `${artifact.candidates.length} candidates · ${sourceLabels[artifact.source] || artifact.source}${artifact.cue_file ? ` · ${artifact.cue_file}` : ''}`;
+  el.chaptersList.innerHTML = '';
+  artifact.candidates.forEach((candidate, index) => {
+    const row = document.createElement('div');
+    row.className = 'chapter-row';
+
+    const time = document.createElement('span');
+    time.className = 'chapter-time';
+    time.textContent = formatChapterTime(candidate.start);
+    row.appendChild(time);
+
+    const titleInput = document.createElement('input');
+    titleInput.className = 'chapter-title-input';
+    titleInput.type = 'text';
+    titleInput.value = candidate.title;
+    titleInput.addEventListener('input', () => {
+      candidate.title = titleInput.value;
+      candidate.edited = true;
+    });
+    row.appendChild(titleInput);
+
+    const confidence = document.createElement('span');
+    confidence.className = 'chapter-confidence';
+    confidence.textContent = `${Math.round(candidate.confidence * 100)}%`;
+    confidence.title = (candidate.evidence || []).join('\n');
+    row.appendChild(confidence);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ghost chapter-remove';
+    remove.textContent = '×';
+    remove.title = 'remove candidate';
+    remove.addEventListener('click', () => {
+      artifact.candidates.splice(index, 1);
+      renderChapters(job, artifact);
+    });
+    row.appendChild(remove);
+
+    el.chaptersList.appendChild(row);
+  });
+  if (job.abs && job.abs.item_id && job.status === 'complete') {
+    el.chaptersUpload.classList.remove('hidden');
+  }
+}
+
+async function detectChapters(job) {
+  el.chaptersDetect.disabled = true;
+  el.chaptersStatus.textContent = 'detecting chapter evidence…';
+  try {
+    const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/chapters/detect`, { method: 'POST' });
+    if (artifact && artifact.candidates && artifact.candidates.length > 0) {
+      state.chapters = artifact;
+      renderChapters(job, artifact);
+      el.chaptersStatus.textContent = '';
+      el.chaptersDetect.classList.add('hidden');
+    } else {
+      el.chaptersStatus.textContent = 'no chapter evidence found in cue sheets, embedded metadata, or transcript text';
+    }
+  } catch (error) {
+    el.chaptersStatus.textContent = `detection failed: ${error.message}`;
+  }
+  el.chaptersDetect.disabled = false;
+}
+
+
+async function uploadChapters(job) {
+  const artifact = state.chapters;
+  if (!artifact || !artifact.candidates || artifact.candidates.length === 0) return;
+  const count = artifact.candidates.length;
+  if (!window.confirm(`Upload ${count} chapters to Audiobookshelf for "${job.abs.title || job.name}"? Existing chapters are backed up to the job first.`)) {
+    return;
+  }
+  el.chaptersUpload.disabled = true;
+  el.chaptersStatus.textContent = 'uploading chapters…';
+  try {
+    const chapters = artifact.candidates.map((candidate) => ({
+      title: candidate.title,
+      start: candidate.start,
+      end: candidate.end,
+    }));
+    const result = await api(`/api/jobs/${encodeURIComponent(job.id)}/chapters/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chapters }),
+    });
+    el.chaptersStatus.textContent = `uploaded ${result.chapters} chapters to Audiobookshelf`;
+    el.chaptersUpload.classList.add('hidden');
+  } catch (error) {
+    el.chaptersStatus.textContent = `upload failed: ${error.message}`;
+    el.chaptersUpload.disabled = false;
+  }
+}
 
 function coverageLabel(item) {
   if (item.active_job_id) return 'transcribing';
@@ -703,6 +841,7 @@ async function renderDetail(job) {
   el.emptyDetail.classList.add('hidden');
   el.jobDetail.classList.remove('hidden');
   el.inventoryPanel.classList.add('hidden');
+  loadChapters(job);
   el.detailTitle.textContent = job.name;
   el.detailSubtitle.textContent = `created ${formatDate(job.created_at)} · ${job.id}`;
   el.detailStatus.textContent = job.status;
@@ -1158,6 +1297,8 @@ function wireEvents() {
     renderInventory();
   });
   el.inventoryTranscribeSelected.addEventListener('click', batchTranscribeSelected);
+  el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
+  el.chaptersDetect.addEventListener('click', () => { if (state.chaptersJob) detectChapters(state.chaptersJob); });
   el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
   el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
   window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));

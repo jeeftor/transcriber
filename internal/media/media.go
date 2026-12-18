@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -170,4 +171,52 @@ func (t *Tools) ExtractChunk(ctx context.Context, src, dst string, start, end fl
 		return fmt.Errorf("ffmpeg extract chunk: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// EmbeddedChapter is one chapter entry from container metadata.
+type EmbeddedChapter struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Title string  `json:"title"`
+}
+
+// ProbeChapters reads embedded chapter metadata through ffprobe. Files
+// without chapter metadata return an empty slice and no error — absence of
+// chapters is normal, not a failure.
+func (t *Tools) ProbeChapters(ctx context.Context, path string) ([]EmbeddedChapter, error) {
+	cmd := exec.CommandContext(ctx, t.FFProbe,
+		"-v", "error",
+		"-print_format", "json",
+		"-show_chapters",
+		path,
+	)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("ffprobe chapters %s: %w", filepath.Base(path), err)
+	}
+	var probe struct {
+		Chapters []struct {
+			StartTime string `json:"start_time"`
+			EndTime   string `json:"end_time"`
+			Tags      struct {
+				Title string `json:"title"`
+			} `json:"tags"`
+		} `json:"chapters"`
+	}
+	if err := json.Unmarshal(output, &probe); err != nil {
+		return nil, fmt.Errorf("parse ffprobe chapters for %s: %w", filepath.Base(path), err)
+	}
+	chapters := make([]EmbeddedChapter, 0, len(probe.Chapters))
+	for _, entry := range probe.Chapters {
+		start, err := strconv.ParseFloat(entry.StartTime, 64)
+		if err != nil {
+			continue
+		}
+		end, err := strconv.ParseFloat(entry.EndTime, 64)
+		if err != nil {
+			continue
+		}
+		chapters = append(chapters, EmbeddedChapter{Start: start, End: end, Title: entry.Tags.Title})
+	}
+	return chapters, nil
 }

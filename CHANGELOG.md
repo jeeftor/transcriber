@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Chapter detection after transcription: cue sheets beside direct-read audio (continuous-timeline `mm:ss:ff` parsing, tolerant of hand-ripped irregularities), embedded container chapters via ffprobe rebased across multi-file merges, and transcript heuristics as fallback. Evidence priority: cue > embedded > transcript.
+- `chapters.json` durable artifact per job plus `GET /api/jobs/{id}/chapters` and on-demand `POST .../chapters/detect` for already-completed jobs.
+- Chapter review UI in job detail: edit titles inline, delete false positives, confidence/evidence display, heuristic corroboration preserved alongside exact evidence.
+- Audiobookshelf chapter upload (`POST .../chapters/upload`) with mandatory pre-upload backup of the existing chapter list as a job artifact, strict server-side validation (monotonic, bounded, plausible counts), and audit events. Confirmed in the browser before mutating.
+- Validated live: the 26.5-hour Doomsday Book produces 42 chapter candidates from its cue sheet.
+
 ## 0.5.0
 
 - Parallel chunk transcription: chunks within a long file now transcribe concurrently across the backend pool instead of strictly serially. Concurrency defaults to the number of configured backends and is tunable with `transcription.chunk_concurrency` / `CHUNK_CONCURRENCY`. On multi-backend deployments a long book's wall time drops roughly proportionally; single-backend behavior is unchanged.

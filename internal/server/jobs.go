@@ -92,6 +92,8 @@ type Job struct {
 	// already applied terminal-state aftermath (backoff, auto-publish).
 	Automation          bool `json:"automation,omitempty"`
 	AutomationProcessed bool `json:"automation_processed,omitempty"`
+	ChapterCount        int    `json:"chapter_count,omitempty"`
+	ChapterSource       string `json:"chapter_source,omitempty"`
 }
 
 var ErrJobNotFound = errors.New("job not found")

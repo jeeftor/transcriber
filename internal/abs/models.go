@@ -55,6 +55,7 @@ type Media struct {
 	Size          int64       `json:"size,omitempty"`
 	NumAudioFiles int         `json:"numAudioFiles,omitempty"`
 	NumChapters   int         `json:"numChapters,omitempty"`
+	Chapters      []Chapter   `json:"chapters,omitempty"`
 }
 
 // Metadata contains display metadata for a book.

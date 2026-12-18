@@ -1,6 +1,6 @@
 # Chapter Detection and Audiobookshelf Specification
 
-Status: partial — heuristic candidate detection package implemented; review/edit/export/upload remain specified. Informed by legacy Python transcribe  
+Status: implemented core — cue-sheet parsing, embedded metadata probing, transcript heuristics, post-transcription detection, on-demand re-detection, review/edit UI, and backup-first Audiobookshelf upload are implemented. Informed by legacy Python transcribe  
 Parent: [000-master.md](000-master.md)
 
 ## Purpose

@@ -527,3 +527,63 @@ button.segment.active time { color: var(--good); }
 .coverage-transcribing { background: #1c2c44; color: #8ab4e0; }
 .coverage-unsupported { background: #262a33; color: #8d97a8; }
 .inventory-exclude { padding: 2px 8px; font-size: 11px; }
+
+/* Chapter review */
+.chapters-panel {
+  margin-top: 18px;
+}
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.section-heading span {
+  color: #7d8ea8;
+  font-size: 12px;
+}
+.chapters-list {
+  margin-top: 8px;
+  border: 1px solid #1d2432;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.chapter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #1d2432;
+}
+.chapter-row:last-child { border-bottom: none; }
+.chapter-time {
+  font-family: monospace;
+  color: #8ab4e0;
+  font-size: 12px;
+  min-width: 62px;
+}
+.chapter-title-input {
+  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #d7e1f2;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+.chapter-title-input:hover, .chapter-title-input:focus {
+  border-color: #2d3a4f;
+  background: #131926;
+  outline: none;
+}
+.chapter-confidence {
+  font-size: 11px;
+  color: #7d8ea8;
+  min-width: 34px;
+  text-align: right;
+}
+.chapter-remove {
+  padding: 0 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}

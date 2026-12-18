@@ -429,6 +429,8 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		return
 	}
 
+	m.detectJobChapters(jobCtx, id, merged, parts, &job)
+
 	completed := time.Now()
 	preview := strings.TrimSpace(merged.Text)
 	if utf8.RuneCountInString(preview) > 700 {

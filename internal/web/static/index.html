@@ -228,6 +228,20 @@
           <p class="hint">Play the original audio while the current transcript segment is highlighted. Click a transcript line to seek.</p>
         </div>
 
+        <section id="chaptersPanel" class="chapters-panel hidden" aria-labelledby="chaptersHeading">
+          <div class="section-heading">
+            <h3 id="chaptersHeading">Chapters</h3>
+            <span id="chaptersMeta"></span>
+          </div>
+          <p class="hint">Detected chapter candidates. Exact evidence (cue sheets, embedded metadata) is preferred; transcript heuristics corroborate. Review before uploading to Audiobookshelf.</p>
+          <div id="chaptersList" class="chapters-list"></div>
+          <div class="job-actions">
+            <button id="chaptersDetect" class="ghost hidden">detect chapters</button>
+            <button id="chaptersUpload" class="primary hidden">upload chapters to Audiobookshelf</button>
+          </div>
+          <div id="chaptersStatus" class="upload-status"></div>
+        </section>
+
         <h3>Transcript</h3>
         <div id="transcriptState" class="transcript-state">Transcript will appear here when complete.</div>
         <div id="segments" class="segments"></div>
