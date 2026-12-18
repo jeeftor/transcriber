@@ -82,6 +82,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/inventory/scan", s.handleInventoryScan)
 	mux.HandleFunc("POST /api/inventory/batch-transcribe", s.handleBatchTranscribe)
 	mux.HandleFunc("POST /api/inventory/items/{id}/exclude", s.handleInventoryExclude)
+	mux.HandleFunc("GET /api/ebooks", s.handleListEbooks)
+	mux.HandleFunc("GET /api/inventory/items/{id}/pair", s.handleGetPair)
+	mux.HandleFunc("POST /api/inventory/items/{id}/pair", s.handleSetPair)
 
 	staticFiles, err := fs.Sub(web.Static, "static")
 	if err != nil {

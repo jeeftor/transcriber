@@ -1,6 +1,7 @@
 package server
 
 import (
+	"path/filepath"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -36,6 +37,11 @@ type InventoryItem struct {
 	Excluded      bool      `json:"excluded"`
 	ActiveJobID   string    `json:"active_job_id,omitempty"`
 	LastScan      time.Time `json:"last_scan"`
+	// Pairing is annotated at API time rather than scan time.
+	PairedEbookID    string  `json:"paired_ebook_id,omitempty"`
+	PairedEbookTitle string  `json:"paired_ebook_title,omitempty"`
+	PairConfidence   float64 `json:"pair_confidence,omitempty"`
+	PairManual       bool    `json:"pair_manual,omitempty"`
 }
 
 const inventorySchema = `
@@ -194,6 +200,11 @@ func (s *Scanner) scanAll(ctx context.Context) error {
 	if err := s.pruneMissing(scanned); err != nil {
 		return err
 	}
+	// Recompute automatic ebook pairs against the fresh catalog. Manual pairs
+	// survive by contract.
+	if err := s.Repair(); err != nil {
+		return fmt.Errorf("recompute ebook pairs: %w", err)
+	}
 	return nil
 }
 
@@ -204,6 +215,22 @@ func (s *Scanner) scanItem(ctx context.Context, library abs.Library, itemID stri
 	}
 	if item.IsMissing || item.IsInvalid {
 		return nil
+	}
+	// Ebook-only items (the separate Books library) feed the pairing catalog
+	// instead of transcript coverage. Audiobook items with an attached ebook
+	// also register that file so pairing can treat it as strong evidence.
+	// Only ebook-only items enter the pairing catalog. An audiobook item with
+	// an attached ebookFile is implicitly paired with itself and needs no
+	// catalog entry; recording it would pollute the ebook picker with
+	// audiobook items.
+	if item.Media.EbookFile != nil && len(item.Media.AudioFiles) == 0 {
+		format := strings.ToLower(strings.TrimPrefix(filepath.Ext(item.Media.EbookFile.Metadata.Filename), "."))
+		if format == "" {
+			format = "unknown"
+		}
+		if err := s.recordEbook(library, item, format, item.Media.EbookFile.Metadata.Filename, item.Media.EbookFile.Metadata.Path); err != nil {
+			return err
+		}
 	}
 	coverage := inventory.AnalyzeItem(*item)
 	fingerprint := inventoryFingerprint(*item)

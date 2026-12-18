@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- EPUB cross-library pairing: the inventory scan now catalogs ebook-only items (the separate Books library) and automatically pairs them to audiobooks by normalized title/author matching — bracket/case/series noise tolerant, author-name-order insensitive, with ambiguity and author-mismatch guards. Manual overrides are never overwritten by rescans.
+- Pairing storage in SQLite with confidence scores; API endpoints for listing ebooks and reading/setting/clearing manual pairs.
+- Inventory browser shows pairing badges (confidence or manual) in the ebook column.
+- Validated live: 101 of 1,158 audiobooks paired automatically against a 636-ebook catalog.
+
 ## 0.6.0
 
 - Chapter detection after transcription: cue sheets beside direct-read audio (continuous-timeline `mm:ss:ff` parsing, tolerant of hand-ripped irregularities), embedded container chapters via ffprobe rebased across multi-file merges, and transcript heuristics as fallback. Evidence priority: cue > embedded > transcript.

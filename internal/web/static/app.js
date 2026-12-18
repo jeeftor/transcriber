@@ -485,7 +485,17 @@ function renderInventory() {
     row.appendChild(durationCell);
 
     const ebookCell = document.createElement('td');
-    ebookCell.textContent = item.has_ebook ? 'yes' : '—';
+    if (item.paired_ebook_id) {
+      const pairBadge = document.createElement('span');
+      pairBadge.className = 'coverage-badge coverage-complete';
+      pairBadge.textContent = item.pair_manual ? 'paired (manual)' : `paired ${Math.round((item.pair_confidence || 0) * 100)}%`;
+      pairBadge.title = item.paired_ebook_title || item.paired_ebook_id;
+      ebookCell.appendChild(pairBadge);
+    } else if (item.has_ebook) {
+      ebookCell.textContent = 'attached';
+    } else {
+      ebookCell.textContent = '—';
+    }
     row.appendChild(ebookCell);
 
     const automationCell = document.createElement('td');

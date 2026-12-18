@@ -1,6 +1,6 @@
 # EPUB-Assisted Alignment Specification
 
-Status: partial — dependency-free EPUB parsing and vocabulary extraction prototype implemented; server integration/correction/alignment remain specified  
+Status: partial — parsing, vocabulary extraction, cross-library pairing (automatic + manual override) implemented; acquisition during jobs, correction, and alignment remain specified  
 Parent: [000-master.md](000-master.md)
 
 ## Purpose

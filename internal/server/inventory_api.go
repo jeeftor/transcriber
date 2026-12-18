@@ -41,6 +41,12 @@ func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
 	// "not started" from "already queued/running".
 	for index := range items {
 		items[index].ActiveJobID = s.manager.Store().ActiveJobForItem(items[index].ItemID)
+		if pair, err := s.manager.Store().PairForItem(items[index].ItemID); err == nil && pair.EbookItemID != "" {
+			items[index].PairedEbookID = pair.EbookItemID
+			items[index].PairedEbookTitle = pair.EbookTitle
+			items[index].PairConfidence = pair.Confidence
+			items[index].PairManual = pair.Manual
+		}
 	}
 	scanning, lastScan, lastError := s.scannerStatus()
 	response := inventoryResponse{Summary: summary, Items: items, Scanning: scanning, LastError: lastError}
