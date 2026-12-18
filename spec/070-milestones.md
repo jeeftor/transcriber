@@ -115,6 +115,7 @@ Acceptance criteria:
 - planner unit tests prove boundary selection, widening search, and hard-cut fallback
 - multi-hour files produce steady per-chunk progress events instead of a single hours-long backend wait
 - retried/resumed jobs reuse completed chunk artifacts when the plan fingerprint matches
+- retried/resumed multi-file jobs skip files with valid fingerprinted part artifacts (file-level resume, zero new backend requests)
 - merged chunk timestamps rebase by nominal offsets with no cumulative drift
 - behavior without ffmpeg degrades gracefully to whole-file transcription
 - the published container image contains ffmpeg/ffprobe
@@ -173,7 +174,7 @@ Scope:
 
 ## Milestone 7 — EPUB-assisted correction and alignment
 
-Status: substantially implemented — EPUB parsing/vocabulary extraction, cross-library pairing with confidence scoring and manual-override protection, vocabulary-driven transcript correction with conservative safety model (live-validated: 3,239 high-quality replacements on a 26.5-hour book), corrected sidecar artifacts preferred at publish, corrections audit JSON, and corrections review UI. Remaining specified future work: segment-level alignment and EPUB3 Media Overlay generation
+Status: substantially implemented — EPUB parsing/vocabulary extraction, cross-library pairing with confidence scoring and manual-override protection, manual pairing picker UI in the coverage browser, vocabulary-driven transcript correction with conservative safety model (live-validated: 3,239 high-quality replacements on a 26.5-hour book), corrected sidecar artifacts preferred at publish, corrections audit JSON, and corrections review UI. Remaining specified future work: segment-level alignment and EPUB3 Media Overlay generation
 
 Scope:
 
