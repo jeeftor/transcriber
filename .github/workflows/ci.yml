@@ -43,7 +43,8 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/transcriber-browser" --no-package-lock --no-audit --no-fund playwright@1.66.1
           "$RUNNER_TEMP/transcriber-browser/node_modules/.bin/playwright" install --with-deps chromium
-          TRANSCRIBER_PLAYWRIGHT_MODULE="$RUNNER_TEMP/transcriber-browser/node_modules/playwright" +            node tests/browser/smoke.cjs ./transcriber-server
+          export TRANSCRIBER_PLAYWRIGHT_MODULE="$RUNNER_TEMP/transcriber-browser/node_modules/playwright"
+          node tests/browser/smoke.cjs ./transcriber-server
       - name: Check release scripts
         run: |
           python3 -m py_compile scripts/hygiene-scan.py scripts/release-notes.py
