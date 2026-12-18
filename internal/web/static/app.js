@@ -24,6 +24,13 @@ const state = {
     dirty: new Set(),
   },
   workflow: 'transcribe',
+  inventory: {
+    items: [],
+    summary: null,
+    scanning: false,
+    selected: new Set(),
+    loaded: false,
+  },
 };
 
 const el = {
@@ -31,6 +38,19 @@ const el = {
   buildVersion: document.getElementById('buildVersion'),
   workflowTranscribe: document.getElementById('workflowTranscribe'),
   workflowAudiobookshelf: document.getElementById('workflowAudiobookshelf'),
+  workflowLibrary: document.getElementById('workflowLibrary'),
+  inventoryCard: document.getElementById('inventoryCard'),
+  inventoryPanel: document.getElementById('inventoryPanel'),
+  inventoryStatus: document.getElementById('inventoryStatus'),
+  inventoryScan: document.getElementById('inventoryScan'),
+  inventorySummary: document.getElementById('inventorySummary'),
+  inventoryFilter: document.getElementById('inventoryFilter'),
+  inventorySearch: document.getElementById('inventorySearch'),
+  inventorySelectMissing: document.getElementById('inventorySelectMissing'),
+  inventoryTranscribeSelected: document.getElementById('inventoryTranscribeSelected'),
+  inventoryBatchStatus: document.getElementById('inventoryBatchStatus'),
+  inventoryTableBody: document.getElementById('inventoryTableBody'),
+  inventoryEmpty: document.getElementById('inventoryEmpty'),
   settingsToggle: document.getElementById('settingsToggle'),
   uploadCard: document.getElementById('uploadCard'),
   settingsCard: document.getElementById('settingsCard'),
@@ -201,26 +221,235 @@ async function refreshJobs() {
 
 function workflowFromLocation() {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-  if (hash === 'audiobookshelf' || hash === 'transcribe') return hash;
+  if (hash === 'audiobookshelf' || hash === 'transcribe' || hash === 'library') return hash;
   return localStorage.getItem('transcriber.workflow') || 'transcribe';
 }
 
 function setWorkflow(workflow, updateHash = true) {
-  if (workflow !== 'audiobookshelf') workflow = 'transcribe';
+  if (workflow !== 'audiobookshelf' && workflow !== 'library') workflow = 'transcribe';
   state.workflow = workflow;
   localStorage.setItem('transcriber.workflow', workflow);
-  for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf]) {
+  for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf, el.workflowLibrary]) {
     const selected = button.dataset.workflow === workflow;
     button.classList.toggle('selected', selected);
     button.setAttribute('aria-selected', String(selected));
   }
   el.uploadCard.classList.toggle('hidden', workflow !== 'transcribe');
   el.absCard.classList.toggle('hidden', workflow !== 'audiobookshelf');
+  el.inventoryCard.classList.toggle('hidden', workflow !== 'library');
+  el.inventoryPanel.classList.toggle('hidden', workflow !== 'library');
+  const jobVisible = workflow !== 'library';
+  document.getElementById('emptyDetail').classList.toggle('hidden', !jobVisible || state.selectedId !== null);
+  document.getElementById('jobDetail').classList.toggle('hidden', !jobVisible || state.selectedId === null);
   if (workflow === 'audiobookshelf') {
     loadABS();
   }
+  if (workflow === 'library') {
+    loadInventory();
+  }
   if (updateHash && window.location.hash !== `#/${workflow}`) {
     history.replaceState(null, '', `#/${workflow}`);
+  }
+}
+
+
+function coverageLabel(item) {
+  if (item.active_job_id) return 'transcribing';
+  return item.coverage || 'unknown';
+}
+
+function inventoryVisibleItems() {
+  const query = (el.inventorySearch.value || '').toLowerCase().trim();
+  return state.inventory.items.filter((item) => {
+    if (!query) return true;
+    return (item.title || '').toLowerCase().includes(query) || (item.author || '').toLowerCase().includes(query);
+  });
+}
+
+function renderInventory() {
+  const inv = state.inventory;
+  const summary = inv.summary;
+  if (inv.scanning) {
+    el.inventoryStatus.textContent = 'scanning Audiobookshelf libraries…';
+  } else if (inv.lastError) {
+    el.inventoryStatus.textContent = `scan failed: ${inv.lastError}`;
+  } else if (summary && summary.total_items > 0) {
+    el.inventoryStatus.textContent = `${summary.total_items} books scanned${inv.lastScan ? ` · last scan ${new Date(inv.lastScan).toLocaleString()}` : ''}`;
+  } else {
+    el.inventoryStatus.textContent = 'inventory not scanned yet — run a scan';
+  }
+  el.inventoryScan.disabled = inv.scanning;
+  el.inventoryScan.textContent = inv.scanning ? 'Scanning…' : 'Scan library';
+
+  if (summary && summary.total_items > 0) {
+    el.inventorySummary.classList.remove('hidden');
+    el.inventorySummary.innerHTML = '';
+    const parts = [
+      ['complete', summary.complete],
+      ['partial', summary.partial],
+      ['missing', summary.missing],
+      ['active jobs', summary.active_jobs],
+    ];
+    for (const [label, count] of parts) {
+      const chip = document.createElement('span');
+      chip.className = `inventory-chip inventory-chip-${label.replace(' ', '-')}`;
+      chip.textContent = `${count} ${label}`;
+      el.inventorySummary.appendChild(chip);
+    }
+  } else {
+    el.inventorySummary.classList.add('hidden');
+  }
+
+  const visible = inventoryVisibleItems();
+  el.inventoryTableBody.innerHTML = '';
+  el.inventoryEmpty.classList.toggle('hidden', visible.length > 0);
+  for (const item of visible) {
+    const row = document.createElement('tr');
+    row.className = `inventory-row inventory-${item.coverage}`;
+
+    const checkCell = document.createElement('td');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = inv.selected.has(item.item_id);
+    checkbox.disabled = Boolean(item.active_job_id) || item.coverage === 'complete' || item.coverage === 'unsupported';
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) inv.selected.add(item.item_id);
+      else inv.selected.delete(item.item_id);
+      renderInventoryBatchButton();
+    });
+    checkCell.appendChild(checkbox);
+    row.appendChild(checkCell);
+
+    const bookCell = document.createElement('td');
+    const title = document.createElement('div');
+    title.className = 'inventory-title';
+    title.textContent = item.title || item.item_id;
+    const author = document.createElement('div');
+    author.className = 'inventory-author';
+    author.textContent = item.author || '';
+    bookCell.appendChild(title);
+    bookCell.appendChild(author);
+    row.appendChild(bookCell);
+
+    const coverageCell = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = `coverage-badge coverage-${coverageLabel(item)}`;
+    badge.textContent = coverageLabel(item);
+    coverageCell.appendChild(badge);
+    row.appendChild(coverageCell);
+
+    const filesCell = document.createElement('td');
+    filesCell.textContent = `${item.complete_files}/${item.audio_files}`;
+    row.appendChild(filesCell);
+
+    const durationCell = document.createElement('td');
+    durationCell.textContent = item.duration ? `${(item.duration / 3600).toFixed(1)}h` : '—';
+    row.appendChild(durationCell);
+
+    const ebookCell = document.createElement('td');
+    ebookCell.textContent = item.has_ebook ? 'yes' : '—';
+    row.appendChild(ebookCell);
+
+    const automationCell = document.createElement('td');
+    const excludeButton = document.createElement('button');
+    excludeButton.type = 'button';
+    excludeButton.className = 'ghost inventory-exclude';
+    excludeButton.textContent = item.excluded ? 'excluded' : 'auto';
+    excludeButton.title = item.excluded ? 'Click to include in nightly automation' : 'Click to exclude from nightly automation';
+    excludeButton.addEventListener('click', async () => {
+      try {
+        await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/exclude`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ excluded: !item.excluded }),
+        });
+        item.excluded = !item.excluded;
+        renderInventory();
+      } catch (error) {
+        el.inventoryBatchStatus.textContent = `exclude failed: ${error.message}`;
+      }
+    });
+    automationCell.appendChild(excludeButton);
+    if (item.auto_attempts > 0 && item.failure_reason) {
+      const failure = document.createElement('div');
+      failure.className = 'inventory-failure';
+      failure.textContent = `${item.auto_attempts} attempt${item.auto_attempts > 1 ? 's' : ''} failed`;
+      failure.title = item.failure_reason;
+      automationCell.appendChild(failure);
+    }
+    row.appendChild(automationCell);
+
+    el.inventoryTableBody.appendChild(row);
+  }
+  renderInventoryBatchButton();
+}
+
+function renderInventoryBatchButton() {
+  const count = state.inventory.selected.size;
+  el.inventoryTranscribeSelected.disabled = count === 0;
+  el.inventoryTranscribeSelected.textContent = count === 0 ? 'transcribe selected' : `transcribe selected (${count})`;
+}
+
+async function loadInventory() {
+  try {
+    const coverage = el.inventoryFilter.value;
+    const query = coverage ? `?coverage=${encodeURIComponent(coverage)}` : '';
+    const data = await api(`/api/inventory${query}`);
+    state.inventory.items = data.items || [];
+    state.inventory.summary = data.summary;
+    state.inventory.scanning = Boolean(data.scanning);
+    state.inventory.lastScan = data.last_scan || '';
+    state.inventory.lastError = data.last_error || '';
+    state.inventory.loaded = true;
+    // Drop selections for rows no longer selectable.
+    for (const id of [...state.inventory.selected]) {
+      const item = state.inventory.items.find((candidate) => candidate.item_id === id);
+      if (!item || item.active_job_id || item.coverage === 'complete') state.inventory.selected.delete(id);
+    }
+    renderInventory();
+    if (state.inventory.scanning) {
+      setTimeout(() => { if (state.workflow === 'library') loadInventory(); }, 2000);
+    }
+  } catch (error) {
+    el.inventoryStatus.textContent = `inventory unavailable: ${error.message}`;
+  }
+}
+
+async function startInventoryScan() {
+  el.inventoryScan.disabled = true;
+  try {
+    await api('/api/inventory/scan', { method: 'POST' });
+    state.inventory.scanning = true;
+    renderInventory();
+    setTimeout(loadInventory, 1500);
+  } catch (error) {
+    el.inventoryStatus.textContent = `scan failed to start: ${error.message}`;
+    el.inventoryScan.disabled = false;
+  }
+}
+
+async function batchTranscribeSelected() {
+  const ids = [...state.inventory.selected];
+  if (ids.length === 0) return;
+  el.inventoryTranscribeSelected.disabled = true;
+  el.inventoryBatchStatus.textContent = `submitting ${ids.length} books…`;
+  try {
+    const data = await api('/api/inventory/batch-transcribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_ids: ids }),
+    });
+    const results = data.results || [];
+    const queued = results.filter((r) => r.status === 'queued').length;
+    const skipped = results.filter((r) => r.status === 'skipped').length;
+    const failed = results.filter((r) => r.status === 'failed').length;
+    el.inventoryBatchStatus.textContent = `${queued} queued · ${skipped} already active · ${failed} failed`;
+    state.inventory.selected.clear();
+    loadInventory();
+    loadJobs();
+  } catch (error) {
+    el.inventoryBatchStatus.textContent = `batch failed: ${error.message}`;
+    el.inventoryTranscribeSelected.disabled = false;
   }
 }
 
@@ -473,6 +702,7 @@ function renderJobEvents(job) {
 async function renderDetail(job) {
   el.emptyDetail.classList.add('hidden');
   el.jobDetail.classList.remove('hidden');
+  el.inventoryPanel.classList.add('hidden');
   el.detailTitle.textContent = job.name;
   el.detailSubtitle.textContent = `created ${formatDate(job.created_at)} · ${job.id}`;
   el.detailStatus.textContent = job.status;
@@ -915,6 +1145,19 @@ async function upload() {
 function wireEvents() {
   el.workflowTranscribe.addEventListener('click', () => setWorkflow('transcribe'));
   el.workflowAudiobookshelf.addEventListener('click', () => setWorkflow('audiobookshelf'));
+  el.workflowLibrary.addEventListener('click', () => setWorkflow('library'));
+  el.inventoryScan.addEventListener('click', startInventoryScan);
+  el.inventoryFilter.addEventListener('change', () => { state.inventory.selected.clear(); loadInventory(); });
+  el.inventorySearch.addEventListener('input', renderInventory);
+  el.inventorySelectMissing.addEventListener('click', () => {
+    for (const item of inventoryVisibleItems()) {
+      if ((item.coverage === 'missing' || item.coverage === 'partial') && !item.active_job_id) {
+        state.inventory.selected.add(item.item_id);
+      }
+    }
+    renderInventory();
+  });
+  el.inventoryTranscribeSelected.addEventListener('click', batchTranscribeSelected);
   el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
   el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
   window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));

@@ -57,6 +57,10 @@ func openStoreDB(dir string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create store schema: %w", err)
 	}
+	if err := ensureInventorySchema(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("create inventory schema: %w", err)
+	}
 	return db, nil
 }
 

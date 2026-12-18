@@ -163,6 +163,13 @@ func (s *Store) Add(job *Job) error {
 	return nil
 }
 
+// DB exposes the underlying SQLite handle for subsystem stores that share
+// the same database file (inventory, automation state). Callers must treat
+// it as read-mostly infrastructure and use the single-connection discipline.
+func (s *Store) DB() *sql.DB {
+	return s.db
+}
+
 func (s *Store) Get(id string) (Job, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

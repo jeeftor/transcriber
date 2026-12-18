@@ -41,10 +41,15 @@ type Server struct {
 	backends  []Backend
 	config    Config
 	publishMu sync.Mutex
+	scanner   *Scanner
 }
 
 func NewServer(manager *Manager, backends []Backend, config Config) *Server {
-	return &Server{manager: manager, backends: backends, config: config}
+	s := &Server{manager: manager, backends: backends, config: config}
+	if config.ABSClient != nil && manager != nil && manager.Store() != nil {
+		s.scanner = NewScanner(manager.Store().DB(), config.ABSClient)
+	}
+	return s
 }
 
 func (s *Server) Routes() http.Handler {
@@ -70,6 +75,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/abs/libraries/{id}/items", s.handleABSLibraryItems)
 	mux.HandleFunc("GET /api/abs/items/{id}", s.handleABSItem)
 	mux.HandleFunc("POST /api/abs/items/{id}/transcribe", s.handleABSTranscribe)
+	mux.HandleFunc("GET /api/inventory", s.handleInventory)
+	mux.HandleFunc("POST /api/inventory/scan", s.handleInventoryScan)
+	mux.HandleFunc("POST /api/inventory/batch-transcribe", s.handleBatchTranscribe)
+	mux.HandleFunc("POST /api/inventory/items/{id}/exclude", s.handleInventoryExclude)
 
 	staticFiles, err := fs.Sub(web.Static, "static")
 	if err != nil {

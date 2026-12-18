@@ -26,6 +26,7 @@
     <div class="workflow-tabs" role="tablist" aria-label="Workflow">
       <button id="workflowTranscribe" type="button" role="tab" aria-selected="true" data-workflow="transcribe">Transcribe</button>
       <button id="workflowAudiobookshelf" type="button" role="tab" aria-selected="false" data-workflow="audiobookshelf">Audiobookshelf</button>
+      <button id="workflowLibrary" type="button" role="tab" aria-selected="false" data-workflow="library">Library coverage</button>
     </div>
     <button id="settingsToggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="settingsCard">Settings</button>
   </nav>
@@ -85,6 +86,35 @@
       </section>
 
 
+      <section id="inventoryCard" class="card hidden">
+        <div class="card-heading">
+          <h2>Library coverage</h2>
+          <span class="eyebrow">transcript inventory</span>
+        </div>
+        <div id="inventoryStatus" class="upload-status">inventory not scanned yet</div>
+        <button id="inventoryScan" class="primary">Scan library</button>
+        <div id="inventorySummary" class="inventory-summary hidden"></div>
+        <label class="field">
+          <span>Filter</span>
+          <select id="inventoryFilter">
+            <option value="">all books</option>
+            <option value="missing">missing transcripts</option>
+            <option value="partial">partial coverage</option>
+            <option value="complete">complete</option>
+            <option value="unsupported">unsupported</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Search</span>
+          <input id="inventorySearch" type="text" placeholder="Title or author…">
+        </label>
+        <div class="inventory-batch">
+          <button id="inventorySelectMissing" type="button" class="ghost">select all missing</button>
+          <button id="inventoryTranscribeSelected" class="primary" disabled>transcribe selected</button>
+        </div>
+        <div id="inventoryBatchStatus" class="upload-status"></div>
+      </section>
+
       <section id="settingsCard" class="card settings-card hidden">
         <div class="card-heading">
           <h2>Settings</h2>
@@ -111,6 +141,29 @@
     </aside>
 
     <section class="card detail-card">
+      <div id="inventoryPanel" class="inventory-panel hidden">
+        <div class="detail-header">
+          <div>
+            <h2>Transcript coverage</h2>
+            <p class="hint">Server-side scan of Audiobookshelf libraries. Sidecars match audio files by exact basename. Excluded books are skipped by nightly automation.</p>
+          </div>
+        </div>
+        <div class="inventory-table-wrap">
+          <table class="inventory-table">
+            <thead><tr>
+              <th class="inventory-check"></th>
+              <th>Book</th>
+              <th>Coverage</th>
+              <th>Files</th>
+              <th>Duration</th>
+              <th>Ebook</th>
+              <th>Automation</th>
+            </tr></thead>
+            <tbody id="inventoryTableBody"></tbody>
+          </table>
+          <div id="inventoryEmpty" class="empty-detail hidden">No books match this filter.</div>
+        </div>
+      </div>
       <div id="emptyDetail" class="empty-detail">
         <h2>Select a job</h2>
         <p>Upload one or more audiobook files. The server queues the work, asks Lemonade for timestamped Whisper output, and produces merged book transcripts plus per-file VTT/SRT sidecars suitable for same-basename audio players.</p>

@@ -232,31 +232,17 @@ type absTranscribeRequest struct {
 // asynchronous transcription job. Audio is read directly from validated
 // library roots when available and otherwise materialized lazily through the
 // Audiobookshelf file API by the worker.
-func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
-	if !s.requireABS(w) {
-		return
-	}
-	if s.manager == nil {
-		writeError(w, http.StatusInternalServerError, errors.New("job manager is unavailable"))
-		return
-	}
-	var request absTranscribeRequest
-	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
-			return
-		}
-	}
-
-	itemID := r.PathValue("id")
-	item, err := s.config.ABSClient.Item(r.Context(), itemID)
+//
+// submitABSItem imports one expanded Audiobookshelf item as a job. It is
+// shared by the interactive transcribe endpoint, batch submission, and the
+// automation scheduler. The returned job is the stored copy after submission.
+func (s *Server) submitABSItem(ctx context.Context, itemID, model string) (*Job, error) {
+	item, err := s.config.ABSClient.Item(ctx, itemID)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
-		return
+		return nil, err
 	}
 	if len(item.Media.AudioFiles) == 0 {
-		writeError(w, http.StatusConflict, errors.New("Audiobookshelf item has no audio files"))
-		return
+		return nil, errors.New("Audiobookshelf item has no audio files")
 	}
 	playableAudioFiles := make([]abs.AudioFile, 0, len(item.Media.AudioFiles))
 	for _, audio := range item.Media.AudioFiles {
@@ -269,8 +255,7 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 		playableAudioFiles = append(playableAudioFiles, audio)
 	}
 	if len(playableAudioFiles) == 0 {
-		writeError(w, http.StatusConflict, errors.New("Audiobookshelf item has no playable audio files"))
-		return
+		return nil, errors.New("Audiobookshelf item has no playable audio files")
 	}
 	audioFiles := append([]abs.AudioFile(nil), playableAudioFiles...)
 	sort.SliceStable(audioFiles, func(i, j int) bool {
@@ -292,8 +277,7 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 
 	jobID, jobDir, err := s.manager.AllocateJob()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, s.redactConfiguredError(err))
-		return
+		return nil, err
 	}
 	cleanup := true
 	defer func() {
@@ -334,7 +318,6 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 	if metadata.AuthorName != "" {
 		jobName += " — " + metadata.AuthorName
 	}
-	model := strings.TrimSpace(request.Model)
 	if model == "" {
 		model = s.config.DefaultModel
 	}
@@ -349,16 +332,41 @@ func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
 		Files:     files,
 	}
 	if err := s.manager.SubmitABSJob(job); err != nil {
+		return nil, err
+	}
+	cleanup = false
+	stored, _ := s.manager.Store().Get(jobID)
+	return &stored, nil
+}
+
+func (s *Server) handleABSTranscribe(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	if s.manager == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("job manager is unavailable"))
+		return
+	}
+	var request absTranscribeRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
+			return
+		}
+	}
+	job, err := s.submitABSItem(r.Context(), r.PathValue("id"), strings.TrimSpace(request.Model))
+	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, errActiveABSJobExists) {
+			status = http.StatusConflict
+		}
+		if strings.Contains(err.Error(), "no audio files") || strings.Contains(err.Error(), "no playable audio files") {
 			status = http.StatusConflict
 		}
 		writeError(w, status, s.redactConfiguredError(err))
 		return
 	}
-	cleanup = false
-	stored, _ := s.manager.Store().Get(jobID)
-	writeJSON(w, http.StatusAccepted, publicJob(stored))
+	writeJSON(w, http.StatusAccepted, publicJob(*job))
 }
 
 // directAudioPath maps an Audiobookshelf server path into Transcriber's local
