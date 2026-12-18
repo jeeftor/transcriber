@@ -139,10 +139,15 @@ func (t *Tools) DetectSilences(ctx context.Context, path string, start, end floa
 	return silences, nil
 }
 
-// ExtractChunk stream-copies the half-open interval [start,end) of src into
-// dst without re-encoding. MP3 frame alignment means the exact cut can shift
-// by tens of milliseconds; callers compensate by cutting at silence midpoints
-// where small offsets are inaudible and irrelevant to transcription.
+// ExtractChunk decodes the half-open interval [start,end) of src into a
+// 16 kHz mono WAV at dst — the canonical whisper input format. Re-encoding
+// is deliberate: stream-copied MP3 fragments carry the original container's
+// Xing/seek headers and frame-alignment artifacts that can mislead decoders
+// about duration and position, while WAV is unambiguous and sample-accurate.
+// MP3 decode is fast enough (thousands of times realtime) that re-encoding
+// costs a few seconds per chunk. Input seeking decodes forward from the file
+// start in long MP3s, but at that speed the seek cost is negligible even
+// deep into a multi-hour book.
 func (t *Tools) ExtractChunk(ctx context.Context, src, dst string, start, end float64) error {
 	if end <= start {
 		return fmt.Errorf("invalid chunk interval %.3f..%.3f", start, end)
@@ -153,7 +158,10 @@ func (t *Tools) ExtractChunk(ctx context.Context, src, dst string, start, end fl
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-to", strconv.FormatFloat(end, 'f', 3, 64),
 		"-i", src,
-		"-c", "copy",
+		"-vn",
+		"-ac", "1",
+		"-ar", "16000",
+		"-c:a", "pcm_s16le",
 		dst,
 	}
 	cmd := exec.CommandContext(ctx, t.FFMPEG, args...)

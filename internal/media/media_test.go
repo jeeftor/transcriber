@@ -106,7 +106,6 @@ func TestExtractChunk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProbeDuration chunk: %v", err)
 	}
-	// Stream copy of wav is sample accurate.
 	if duration < 1.8 || duration > 2.2 {
 		t.Fatalf("chunk duration = %v, want ~2", duration)
 	}

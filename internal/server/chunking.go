@@ -189,10 +189,9 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 	if err := os.MkdirAll(chunksDir, 0o755); err != nil {
 		return transcribe.Transcript{}, nil, err
 	}
-	ext := filepath.Ext(audioFile.Path)
-	if ext == "" {
-		ext = ".audio"
-	}
+	// Chunks are always extracted as 16 kHz mono WAV regardless of the source
+	// container; see media.ExtractChunk for the rationale.
+	ext := ".wav"
 
 	parts := make([]transcribe.ChunkPart, 0, len(plan.Chunks))
 	completed := reused
