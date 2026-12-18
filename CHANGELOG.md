@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.1
+## 0.1.2
 
-- Correct the pinned Compose example for the feature release line. Contains the same job activity timeline and branding functionality intended for 0.1.0.
+- Correct the pinned Compose example for the feature release line. Contains the same job activity timeline and branding functionality intended for 0.1.0. Uses 0.1.2 because 0.1.1 already existed in pre-rename release history.
 
 ## 0.1.0
 
