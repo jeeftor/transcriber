@@ -78,7 +78,7 @@ Required behavior:
 - **Durable per-part artifacts and file-level resume.** Each completed file's merged raw transcript shall be written atomically to `parts/NNN.json` with a `parts/NNN.fingerprint` sidecar recording the source audio's size+mtime identity. Retried or restarted multi-file jobs shall skip files whose part artifact and fingerprint validate, reusing the stored transcript with zero new backend requests; files without valid part artifacts fall through to chunk-level resume or full re-transcription. A crash at any point in a multi-file book therefore loses at most one in-flight chunk of work.
 - **Configuration.** `transcription.chunking_enabled` (default true), `transcription.chunk_target_duration` (default 20m), and `transcription.chunk_min_file_duration` (default 45m — shorter files transcribe whole). The ffmpeg binary path is configurable through `FFMPEG_PATH`/`transcription.ffmpeg_path` with PATH lookup as default. When ffmpeg is unavailable, chunking degrades gracefully to whole-file transcription with an operator-visible event.
 - **Progress.** Per-chunk completion shall update file/job progress state and the activity timeline so a 26-hour file shows steady forward motion instead of one hours-long backend wait.
-- **Ordering.** Chunks of one file are transcribed sequentially in time order. Parallel chunk transcription across backends is future scaling work.
+- **Ordering.** Chunks may transcribe concurrently. They merge in plan order using source-relative offsets.
 - **Timeout.** The configured transcription timeout continues to apply per file, not per chunk.
 
 ### TP-10: Timeouts — implemented
@@ -126,11 +126,9 @@ Overnight automation produces gigabytes of transient audio per long book
 (extracted chunk WAVs, materialized input copies). Retention cleanup is an
 opt-in janitor controlled by `retention.input_keep_days` and
 `retention.chunk_keep_days` (zero disables each). It runs hourly and removes
-only the `input/` and `chunks/` directories of terminal-state jobs
+only re-downloadable Audiobookshelf `input/` copies and extracted `chunks/` of terminal-state jobs
 (complete/failed/canceled) whose completion time is older than the configured
 age. Transcript artifacts, job metadata, events, corrections, and chapters are
-never touched — re-publishing and re-correction keep working, while re-running
-chunked transcription after cleanup correctly falls back to re-transcription
-because the manifest no longer resolves. Manual `input/` deletion for jobs
-whose sources were direct library reads is lossless: the audio still lives in
-the Audiobookshelf library.
+retained. Uploaded originals are retained for playback and retry. The browser
+shows expired cached audio and retry can download it again. Durable `parts/`
+artifacts remain eligible for resume when their source fingerprints match.

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,34 @@ import (
 	"testing"
 	"time"
 )
+
+func TestJobSummariesPageWithoutTimelines(t *testing.T) {
+	store := testStore(t)
+	for i, id := range []string{"older", "newer"} {
+		job := &Job{ID: id, Status: StatusQueued, CreatedAt: time.Unix(int64(i), 0)}
+		appendJobEvent(job, "queued", "waiting", 0, "")
+		if err := store.Add(job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routes := NewServer(NewManager(store, nil, 1, time.Minute, false), nil, Config{}).Routes()
+	w := httptest.NewRecorder()
+	routes.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/jobs?summary=1&limit=1&offset=1", nil))
+	var response struct {
+		Jobs   []jobSummary
+		Total  int
+		Active int
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || response.Total != 2 || response.Active != 2 || len(response.Jobs) != 1 {
+		t.Fatalf("summary response = %d %s", w.Code, w.Body)
+	}
+	if job := response.Jobs[0]; job.ID != "older" || job.EventCount != 1 || len(job.Events) != 0 {
+		t.Fatalf("unexpected job summary: %+v", job)
+	}
+}
 
 func TestNaturalLessOrdersDigitRuns(t *testing.T) {
 	files := []string{"part10.mp3", "part2.mp3", "part1.mp3"}

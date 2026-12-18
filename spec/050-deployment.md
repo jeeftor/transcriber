@@ -5,8 +5,8 @@ Parent: [000-master.md](000-master.md)
 
 ## Runtime requirements
 
-- Go 1.25+ for source builds; CI/release images use a newer supported security-patched Go toolchain when required by binary vulnerability scanning
-- Linux/amd64 initial target
+- Go 1.26+ for source builds. CI and release images use a supported security-patched Go toolchain.
+- Linux/amd64 and Linux/arm64 container releases
 - persistent writable `DATA_DIR`
 - network access to configured transcription backend(s)
 
@@ -61,6 +61,30 @@ Before exposing through a public reverse proxy, Internet tunnel, broadly availab
 3. Consider upload-size limits, inference-cost abuse, and whether large uploads are allowed. Remember that completed-job audio playback/download endpoints expose the underlying audiobook content to anyone who can reach the service.
 4. Verify both unauthenticated and authenticated external behavior.
 5. Document the exposure pattern in the private deployment environment, not in this public repository.
+
+### Authenticated reverse proxy example
+
+Run Caddy on the same host as the loopback-bound Compose service. Set `TRANSCRIBER_HOSTNAME` to the hostname you control and set `TRANSCRIBER_PASSWORD_HASH` in Caddy's private environment using the result of `caddy hash-password`. Use HTTPS. The account has access to all job audio, upload, settings, and publishing operations. Change the body limit to match your upload policy. [Caddy authentication](https://caddyserver.com/docs/caddyfile/directives/basic_auth) · [Caddy request limit](https://caddyserver.com/docs/caddyfile/directives/request_body)
+
+```caddyfile
+{$TRANSCRIBER_HOSTNAME} {
+    basic_auth {
+        operator {$TRANSCRIBER_PASSWORD_HASH}
+    }
+    request_body {
+        max_size 8GB
+    }
+    reverse_proxy 127.0.0.1:8087
+}
+```
+
+Verify from another machine that the proxy rejects unauthenticated requests to `/api/jobs`, accepts your authenticated request, and that the backend's port 8087 is unreachable directly. For deployments with multiple trust levels, use an authentication layer with access policies appropriate to those users.
+
+### Backup and restore rehearsal
+
+1. Record the deployed image tag or digest, stop Transcriber, and back up the complete `/config` and `/data` volumes together. Include all SQLite companion files and the job artifact directories. Store backups with the same restricted access as the original configuration and audio.
+2. Restore into separate disposable writable volumes. Start the recorded image with a loopback-only port and isolated Audiobookshelf and Whisper endpoints. Verify `/healthz`, a representative transcript download, and playback of a retained input.
+3. Upgrade that disposable deployment to the candidate image. Verify configuration, job and transcript history, retry after interruption, and sidecar publishing against fixture audio. Rehearse rollback with the pre-upgrade image and its matching volume snapshot.
 
 Reverse proxies and edge networks may impose request-body limits lower than `UPLOAD_MAX_BYTES`. Large audiobook uploads may therefore require a trusted-network path or a future chunked/resumable upload design even when the server itself accepts larger requests.
 

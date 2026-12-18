@@ -34,7 +34,7 @@ Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The fir
 Release images shall:
 
 - build for `linux/amd64` and `linux/arm64`
-- be static non-root scratch images
+- use a static Go binary in a non-root Alpine image with ffmpeg and ffprobe
 - inject version, commit, and UTC build date with ldflags
 - expose the same metadata through `transcriber-server version` and `GET /api/version`
 - carry OCI source/version/revision/license labels

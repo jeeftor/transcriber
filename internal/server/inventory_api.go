@@ -37,11 +37,15 @@ func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []InventoryItem{}
 	}
-	// Annotate rows with live active-job state so the browser can distinguish
-	// "not started" from "already queued/running".
+	active := s.manager.Store().activeABSJobs()
+	pairs, err := s.manager.Store().inventoryPairs()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("could not load EPUB pairings"))
+		return
+	}
 	for index := range items {
-		items[index].ActiveJobID = s.manager.Store().ActiveJobForItem(items[index].ItemID)
-		if pair, err := s.manager.Store().PairForItem(items[index].ItemID); err == nil && pair.EbookItemID != "" {
+		items[index].ActiveJobID = active[items[index].ItemID]
+		if pair, ok := pairs[items[index].ItemID]; ok {
 			items[index].PairedEbookID = pair.EbookItemID
 			items[index].PairedEbookTitle = pair.EbookTitle
 			items[index].PairConfidence = pair.Confidence

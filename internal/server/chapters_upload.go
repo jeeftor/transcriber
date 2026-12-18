@@ -62,8 +62,6 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 	if !s.requireABS(w) {
 		return
 	}
-	s.publishMu.Lock()
-	defer s.publishMu.Unlock()
 	job, err := s.manager.Store().Get(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
@@ -78,13 +76,22 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request chapterUploadRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20)).Decode(&request); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
 		return
 	}
 	sort.SliceStable(request.Chapters, func(i, j int) bool { return request.Chapters[i].Start < request.Chapters[j].Start })
 	if err := validateUploadChapters(request.Chapters, job.Duration); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
+	s.manager.correctionMu.Lock()
+	defer s.manager.correctionMu.Unlock()
+	job, err = s.manager.Store().Get(job.ID)
+	if err != nil || job.Status != StatusComplete {
+		writeError(w, http.StatusConflict, errors.New("job is no longer complete"))
 		return
 	}
 

@@ -20,7 +20,7 @@ Cloud or reverse-proxy upload limits may be lower than the server's upload limit
 
 ## Quick start with Docker
 
-The example pins the initial release. Use a currently published tag from the releases page when upgrading.
+The example pins a versioned image. See [releases](https://github.com/jeeftor/transcriber/releases) for published tags and upgrade notes.
 
 ```sh
 docker run -d --name transcriber --read-only --restart unless-stopped \
@@ -28,12 +28,12 @@ docker run -d --name transcriber --read-only --restart unless-stopped \
   -v transcriber-config:/config \
   -v transcriber-data:/data \
   -e WHISPER_ENDPOINT=http://whisper-backend.example.lan:13305 \
-  ghcr.io/jeeftor/transcriber-server:0.2.0
+  ghcr.io/jeeftor/transcriber-server:0.14.3
 ```
 
 Then open <http://127.0.0.1:8087/>.
 
-The container is a non-root scratch image. `/config` stores editable YAML configuration and `/data` stores jobs, uploaded audio, and transcript artifacts. Both directories should be persistent. The image runs as UID/GID `10001`.
+The non-root Alpine container includes ffmpeg and ffprobe for long-file chunking. `/config` stores editable YAML configuration and `/data` stores jobs, uploaded audio, and transcript artifacts. Both directories should be persistent. The image runs as UID/GID `10001`. [Deployment and recovery guide](spec/050-deployment.md)
 
 A [Compose example](compose.yaml) is included. Real deployments should keep secrets in the deployment environment or `_FILE` secret files, not in this repository.
 
@@ -45,7 +45,7 @@ Important variables:
 
 ```sh
 WHISPER_ENDPOINT=http://whisper-backend.example.lan:13305
-# or multiple round-robin backends:
+# or multiple backends with health and capacity-aware assignment:
 WHISPER_ENDPOINTS=http://backend-one.example.lan:13305,http://backend-two.example.lan:13305
 WHISPER_MODEL=Whisper-Large-v3-Turbo
 WHISPER_API_KEY=<optional-token>
@@ -110,7 +110,7 @@ GET /api/version
 
 ## Build from source
 
-Requires Go 1.25 or newer.
+Requires Go 1.26 or newer.
 
 ```sh
 make build

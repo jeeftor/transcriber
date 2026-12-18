@@ -81,6 +81,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/abs/libraries/{id}/items", s.handleABSLibraryItems)
 	mux.HandleFunc("GET /api/abs/items/{id}", s.handleABSItem)
 	mux.HandleFunc("GET /api/abs/items/{id}/epub-match", s.handleABSEPUBMatch)
+	mux.HandleFunc("POST /api/abs/items/{id}/epub-match", s.handleConfirmABSEPUB)
 	mux.HandleFunc("GET /api/abs/items/{id}/cover", s.handleABSCover)
 	mux.HandleFunc("POST /api/abs/items/{id}/transcribe", s.handleABSTranscribe)
 	mux.HandleFunc("GET /api/inventory", s.handleInventory)
@@ -227,6 +228,20 @@ func saveUploadedAudio(part *multipart.Part, inputDir string, index int, allowed
 }
 
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if query.Get("summary") == "1" {
+		offset, _ := strconv.Atoi(query.Get("offset"))
+		limit, _ := strconv.Atoi(query.Get("limit"))
+		if limit <= 0 {
+			limit = 50
+		}
+		jobs, total, active := s.manager.Store().jobSummaries(max(0, offset), min(limit, 100))
+		for i := range jobs {
+			jobs[i].Job = publicJob(jobs[i].Job)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs, "total": total, "active": active})
+		return
+	}
 	jobs := s.manager.Store().List()
 	// Newest first for the UI.
 	for i, j := 0, len(jobs)-1; i < j; i, j = i+1, j-1 {

@@ -37,7 +37,9 @@ Golden tests shall cover:
 
 ## TB-4: Audiobookshelf test harness — unit portion implemented
 
-Unit tests use a fake ABS HTTP server for auth, pagination, item lookup, file download, and scan payloads, including import and publish flows. Chapter update payload tests will be added with the chapter milestone.
+Go tests use fixture Audiobookshelf and transcription servers for import, download, publish, EPUB acquisition, scan behavior, and chapter validation. CI also runs a Chromium test against fixture services. It verifies cover display, explicit EPUB pairing, cancellation and retry, chapter editing and backup, sidecar publication, and restoration of a stopped job store into a fresh server.
+
+For a local browser run, install the Playwright JavaScript package and its Chromium browser outside the production runtime. Run `make test-browser` with `TRANSCRIBER_PLAYWRIGHT_MODULE` pointing to the package directory if it is installed outside the checkout. Set `TRANSCRIBER_CHROMIUM` to a compatible headless Chromium binary when using an existing installation.
 
 A later optional tagged Docker harness may run a real Audiobookshelf container with resettable public-domain fixture media. Production Audiobookshelf shall never be required for normal tests.
 

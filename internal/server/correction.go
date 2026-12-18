@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -33,27 +34,100 @@ type correctionArtifact struct {
 // variants are written alongside them and publishing prefers them. Every
 // failure degrades silently — correction is an enhancement layer, never a
 // reason to fail transcription.
-func (m *Manager) correctionSource(job Job) (*EbookPair, string, string) {
-	if job.ABS == nil || job.ABS.ItemID == "" || m.ebookResolver == nil {
-		return nil, "", ""
+const maxCorrectionEPUBSize = 300 << 20
+
+type correctionInput struct {
+	itemID  string
+	title   string
+	ino     string
+	path    string
+	version string
+}
+
+func (m *Manager) correctionSource(ctx context.Context, job Job) *correctionInput {
+	if job.ABS == nil || job.ABS.ItemID == "" {
+		return nil
 	}
-	pair, err := m.store.PairForItem(job.ABS.ItemID)
-	if err != nil || pair == nil || pair.EbookItemID == "" {
-		return nil, "", ""
+	pair, _ := m.store.PairForItem(job.ABS.ItemID)
+	itemID := job.ABS.ItemID
+	if pair != nil && pair.Manual {
+		itemID = pair.EbookItemID
 	}
-	serverPath, err := m.store.EbookServerPath(pair.EbookItemID)
-	if err != nil || serverPath == "" {
-		return nil, "", ""
+	if m.absClient == nil {
+		if pair == nil || pair.EbookItemID == "" {
+			return nil
+		}
+		serverPath, err := m.store.EbookServerPath(pair.EbookItemID)
+		if err != nil {
+			return nil
+		}
+		source := &correctionInput{itemID: pair.EbookItemID, title: pair.EbookTitle}
+		m.resolveCorrectionPath(source, serverPath)
+		if source.path == "" {
+			return nil
+		}
+		return source
 	}
-	localPath := m.ebookResolver(serverPath)
-	if localPath == "" {
-		return nil, "", ""
+	item, err := m.absClient.Item(ctx, itemID)
+	if err == nil && itemEPUB(item) == nil && pair != nil && pair.EbookItemID != "" && pair.EbookItemID != itemID {
+		item, err = m.absClient.Item(ctx, pair.EbookItemID)
 	}
-	fingerprint, err := fingerprintAudioFile(localPath)
-	if err != nil || fingerprint.Size == 0 || fingerprint.Size > 300<<20 {
-		return nil, "", ""
+	if err != nil {
+		return nil
 	}
-	return pair, localPath, formatAudioFingerprint(fingerprint)
+	file := itemEPUB(item)
+	if file == nil || file.Metadata.Size > maxCorrectionEPUBSize {
+		return nil
+	}
+	source := &correctionInput{
+		itemID: item.ID, title: item.Media.Metadata.Title, ino: file.Ino,
+		version: fmt.Sprintf("%s:%d:%d", file.Ino, file.Metadata.Size, file.Metadata.MtimeMs),
+	}
+	m.resolveCorrectionPath(source, file.Metadata.Path)
+	if source.path == "" && source.ino == "" {
+		return nil
+	}
+	return source
+}
+
+func (m *Manager) resolveCorrectionPath(source *correctionInput, serverPath string) {
+	if m.ebookResolver == nil || serverPath == "" {
+		return
+	}
+	path := m.ebookResolver(serverPath)
+	fingerprint, err := fingerprintAudioFile(path)
+	if err == nil && fingerprint.Size > 0 && fingerprint.Size <= maxCorrectionEPUBSize {
+		source.path = path
+		source.version += ":" + formatAudioFingerprint(fingerprint)
+	}
+}
+
+func (m *Manager) loadCorrectionBook(ctx context.Context, source *correctionInput, dir string) (*epub.Book, error) {
+	if source.path != "" {
+		return epub.Open(source.path)
+	}
+	body, size, err := m.absClient.DownloadFile(ctx, source.itemID, source.ino)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	if size > maxCorrectionEPUBSize {
+		return nil, errors.New("EPUB download exceeds the correction size limit")
+	}
+	file, err := os.CreateTemp(dir, ".ebook-*.epub")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	written, err := io.Copy(file, io.LimitReader(body, maxCorrectionEPUBSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if written > maxCorrectionEPUBSize {
+		return nil, errors.New("EPUB download exceeds the correction size limit")
+	}
+	return epub.Parse(file, written)
 }
 
 func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged transcribe.Transcript, parts []transcribe.Transcript, job *Job) *correctionArtifact {
@@ -62,8 +136,10 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 	if ctx.Err() != nil {
 		return nil
 	}
-	pair, localPath, version := m.correctionSource(*job)
-	if pair == nil {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	source := m.correctionSource(ctx, *job)
+	if source == nil {
 		return nil
 	}
 	jobDir := m.store.JobDir(id)
@@ -71,9 +147,9 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 	if err != nil {
 		return nil
 	}
-	book, err := epub.Open(localPath)
+	book, err := m.loadCorrectionBook(ctx, source, jobDir)
 	if err != nil {
-		m.addJobEvent(id, "correction", "ebook parse failed; correction skipped", 0, "")
+		m.addJobEvent(id, "correction", "EPUB could not be read; correction skipped", 0, "")
 		return nil
 	}
 	vocabulary := epub.ExtractBookVocabulary(book, epub.DefaultVocabularyOptions())
@@ -100,8 +176,8 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 		correctedParts = append(correctedParts, copied)
 	}
 
-	currentPair, _, currentVersion := m.correctionSource(*job)
-	if ctx.Err() != nil || currentPair == nil || currentPair.EbookItemID != pair.EbookItemID || currentVersion != version {
+	current := m.correctionSource(ctx, *job)
+	if ctx.Err() != nil || current == nil || current.itemID != source.itemID || current.version != source.version {
 		return nil
 	}
 	total := 0
@@ -109,9 +185,9 @@ func (m *Manager) applyEbookCorrection(ctx context.Context, id string, merged tr
 		total += correction.Count
 	}
 	artifact := correctionArtifact{
-		EbookItemID:   pair.EbookItemID,
-		EbookTitle:    pair.EbookTitle,
-		EbookVersion:  version,
+		EbookItemID:   source.itemID,
+		EbookTitle:    source.title,
+		EbookVersion:  source.version,
 		TranscriptSHA: transcriptSHA,
 		Terms:         len(vocabulary),
 		Corrections:   corrections,
@@ -176,8 +252,10 @@ func (m *Manager) currentCorrection(ctx context.Context, job Job) *correctionArt
 	if err != nil || json.Unmarshal(data, &artifact) != nil || artifact.TranscriptSHA == "" {
 		return nil
 	}
-	pair, _, version := m.correctionSource(job)
-	if pair == nil || artifact.EbookItemID != pair.EbookItemID || artifact.EbookVersion != version {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	source := m.correctionSource(ctx, job)
+	if source == nil || artifact.EbookItemID != source.itemID || artifact.EbookVersion != source.version {
 		return nil
 	}
 	hash, err := artifactSHA(filepath.Join(dir, "transcript.json"))

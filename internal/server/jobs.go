@@ -203,6 +203,39 @@ func (s *Store) List() []Job {
 	return jobs
 }
 
+type jobSummary struct {
+	Job
+	EventCount int `json:"event_count"`
+}
+
+func (s *Store) jobSummaries(offset, limit int) ([]jobSummary, int, int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	jobs := make([]*Job, 0, len(s.jobs))
+	active := 0
+	for _, job := range s.jobs {
+		jobs = append(jobs, job)
+		if job.Status == StatusQueued || job.Status == StatusRunning {
+			active++
+		}
+	}
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].CreatedAt.Equal(jobs[j].CreatedAt) {
+			return jobs[i].ID > jobs[j].ID
+		}
+		return jobs[i].CreatedAt.After(jobs[j].CreatedAt)
+	})
+	offset = min(offset, len(jobs))
+	page := jobs[offset:min(offset+limit, len(jobs))]
+	summaries := make([]jobSummary, 0, len(page))
+	for _, job := range page {
+		summary := *job
+		summary.Events = nil
+		summaries = append(summaries, jobSummary{Job: copyJob(&summary), EventCount: len(job.Events)})
+	}
+	return summaries, len(jobs), active
+}
+
 func (s *Store) Update(id string, mutate func(*Job)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
