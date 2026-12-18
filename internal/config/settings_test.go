@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,5 +198,51 @@ func TestFreshCreatedConfigDoesNotRequireRestart(t *testing.T) {
 	}
 	if view.RestartRequired {
 		t.Fatalf("fresh created config unexpectedly requires restart: %+v", view)
+	}
+}
+
+// TestEveryRegisteredFieldRoundTrips is the regression test for the
+// automation-settings bug: fieldDefs entries existed for automation/retention
+// but the hand-written accessors silently lacked them, making those settings
+// unconfigurable at runtime. Every registered path must resolve for both read
+// and write, or the settings UI and env layering lie to the operator.
+func TestEveryRegisteredFieldRoundTrips(t *testing.T) {
+	for _, def := range fieldDefs {
+		cfg, err := defaultFileConfig()
+		if err != nil {
+			t.Fatalf("defaults: %v", err)
+		}
+		if got := fieldValue(&cfg, def.Path); got == nil {
+			t.Errorf("%s: fieldValue returned nil for registered setting", def.Path)
+		}
+		probe := probeValueForType(t, def)
+		if err := setFieldValue(&cfg, def.Path, probe); err != nil {
+			t.Errorf("%s: setFieldValue failed for registered setting: %v", def.Path, err)
+			continue
+		}
+		// Numeric conversions are legitimate (int64 probe into int field);
+		// compare through formatting rather than exact type identity.
+		if got := fieldValue(&cfg, def.Path); fmt.Sprintf("%v", got) != fmt.Sprintf("%v", probe) {
+			t.Errorf("%s: round trip mismatch: wrote %#v read %#v", def.Path, probe, got)
+		}
+	}
+}
+
+func probeValueForType(t *testing.T, def fieldDef) any {
+	t.Helper()
+	switch def.Type {
+	case "bool":
+		return true
+	case "int", "int64", "bytes":
+		return int64(3)
+	case "duration", "string", "secret":
+		return "probe"
+	case "strings", "stringList", "string-list":
+		return []string{"probe"}
+	case "path-mappings", "pathMappings":
+		return []PathMapping{{Server: "a", Local: "b"}}
+	default:
+		t.Fatalf("unknown field type %q for %s — extend probeValueForType", def.Type, def.Path)
+		return nil
 	}
 }

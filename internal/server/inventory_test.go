@@ -187,3 +187,50 @@ func testStore(t *testing.T) *Store {
 	}
 	return store
 }
+
+func TestAutomationSuccessPreventsReTranscriptionLoop(t *testing.T) {
+	store := newTestStore(t)
+	now := time.Now().Unix()
+	// Simulate a scanned book with missing coverage.
+	_, err := store.DB().Exec(`INSERT INTO inventory_items
+		(item_id, library_id, library_name, title, author, duration, audio_files, complete_files,
+		 missing_vtt, missing_srt, has_ebook, fingerprint, coverage, auto_attempts, excluded, last_scan)
+		VALUES ('item1','lib','lib','Book','Author',100,1,0,1,1,0,'fp-abc','missing',0,0,?)`, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Before success: the book is a candidate.
+	candidates, err := store.AutomationCandidates(2, 24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 1 {
+		t.Fatalf("expected 1 candidate before success, got %d", len(candidates))
+	}
+
+	// After success with the same fingerprint: no longer a candidate even
+	// though coverage is still missing (auto-publish off means the library
+	// never gains sidecars — the loop this test guards against).
+	store.RecordAutomationSuccess("item1", "fp-abc")
+	candidates, err = store.AutomationCandidates(2, 24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("successful item must not be re-transcribed, got %d candidates", len(candidates))
+	}
+
+	// A fingerprint change (audio replaced) re-qualifies the item: the
+	// transcript is stale and automation should redo it.
+	if _, err := store.DB().Exec(`UPDATE inventory_items SET fingerprint='fp-changed' WHERE item_id='item1'`); err != nil {
+		t.Fatal(err)
+	}
+	candidates, err = store.AutomationCandidates(2, 24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 1 {
+		t.Fatalf("changed audio must re-qualify, got %d candidates", len(candidates))
+	}
+}

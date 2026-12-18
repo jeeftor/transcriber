@@ -507,87 +507,92 @@ func fieldDefFor(path string) *fieldDef {
 	return nil
 }
 
+// navigateField resolves a dotted yaml path (for example
+// "automation.max_attempts") to the struct field it names. Resolution is
+// generic over yaml tags so newly added configuration cannot silently drift
+// out of the settings system — the root cause of the automation settings
+// being unconfigurable despite field definitions existing.
+func navigateField(cfg *FileConfig, path string) (reflect.Value, error) {
+	v := reflect.ValueOf(cfg)
+	if v.Kind() == reflect.Ptr {
+		v = v.Elem()
+	}
+	for _, segment := range strings.Split(path, ".") {
+		if v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				return reflect.Value{}, fmt.Errorf("unknown setting %q", path)
+			}
+			v = v.Elem()
+		}
+		if v.Kind() != reflect.Struct {
+			return reflect.Value{}, fmt.Errorf("unknown setting %q", path)
+		}
+		found := false
+		typeOf := v.Type()
+		for i := 0; i < typeOf.NumField(); i++ {
+			tag := typeOf.Field(i).Tag.Get("yaml")
+			name := strings.Split(tag, ",")[0]
+			if name == segment && name != "" && name != "-" {
+				v = v.Field(i)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return reflect.Value{}, fmt.Errorf("unknown setting %q", path)
+		}
+	}
+	return v, nil
+}
+
 func fieldValue(cfg *FileConfig, path string) any {
-	switch path {
-	case "server.listen":
-		return cfg.Server.Listen
-	case "server.data_dir":
-		return cfg.Server.DataDir
-	case "server.workers":
-		return cfg.Server.Workers
-	case "server.upload_max_bytes":
-		return cfg.Server.UploadMaxBytes
-	case "server.transcription_timeout":
-		return cfg.Server.TranscriptionTimeout
-	case "transcription.endpoints":
-		return append([]string(nil), cfg.Transcription.Endpoints...)
-	case "transcription.model":
-		return cfg.Transcription.Model
-	case "transcription.api_key":
-		return cfg.Transcription.APIKey
-	case "transcription.vtt_word_timestamps":
-		return cfg.Transcription.VTTWordTimestamps
-	case "transcription.chunking_enabled":
-		return cfg.Transcription.ChunkingEnabled
-	case "transcription.chunk_target_duration":
-		return cfg.Transcription.ChunkTargetDuration
-	case "transcription.chunk_min_file_duration":
-		return cfg.Transcription.ChunkMinFileDuration
-	case "transcription.ffmpeg_path":
-		return cfg.Transcription.FFmpegPath
-	case "audiobookshelf.server":
-		return cfg.Audiobookshelf.Server
-	case "audiobookshelf.api_key":
-		return cfg.Audiobookshelf.APIKey
-	case "audiobookshelf.library_roots":
-		return append([]string(nil), cfg.Audiobookshelf.LibraryRoots...)
-	case "audiobookshelf.path_mappings":
-		return append([]PathMapping(nil), cfg.Audiobookshelf.PathMappings...)
-	default:
+	v, err := navigateField(cfg, path)
+	if err != nil {
 		return nil
 	}
+	out := v.Interface()
+	// Copy slices so callers cannot mutate live configuration through the
+	// settings view — same guarantee the hand-written accessors provided.
+	switch typed := out.(type) {
+	case []string:
+		return append([]string(nil), typed...)
+	case []PathMapping:
+		return append([]PathMapping(nil), typed...)
+	}
+	return out
 }
 
 func setFieldValue(cfg *FileConfig, path string, value any) error {
-	switch path {
-	case "server.listen":
-		cfg.Server.Listen = value.(string)
-	case "server.data_dir":
-		cfg.Server.DataDir = value.(string)
-	case "server.workers":
-		cfg.Server.Workers = value.(int)
-	case "server.upload_max_bytes":
-		cfg.Server.UploadMaxBytes = value.(int64)
-	case "server.transcription_timeout":
-		cfg.Server.TranscriptionTimeout = value.(string)
-	case "transcription.endpoints":
-		cfg.Transcription.Endpoints = append([]string(nil), value.([]string)...)
-	case "transcription.model":
-		cfg.Transcription.Model = value.(string)
-	case "transcription.api_key":
-		cfg.Transcription.APIKey = value.(string)
-	case "transcription.vtt_word_timestamps":
-		cfg.Transcription.VTTWordTimestamps = value.(bool)
-	case "transcription.chunking_enabled":
-		cfg.Transcription.ChunkingEnabled = value.(bool)
-	case "transcription.chunk_target_duration":
-		cfg.Transcription.ChunkTargetDuration = value.(string)
-	case "transcription.chunk_min_file_duration":
-		cfg.Transcription.ChunkMinFileDuration = value.(string)
-	case "transcription.ffmpeg_path":
-		cfg.Transcription.FFmpegPath = value.(string)
-	case "audiobookshelf.server":
-		cfg.Audiobookshelf.Server = value.(string)
-	case "audiobookshelf.api_key":
-		cfg.Audiobookshelf.APIKey = value.(string)
-	case "audiobookshelf.library_roots":
-		cfg.Audiobookshelf.LibraryRoots = append([]string(nil), value.([]string)...)
-	case "audiobookshelf.path_mappings":
-		cfg.Audiobookshelf.PathMappings = append([]PathMapping(nil), value.([]PathMapping)...)
+	v, err := navigateField(cfg, path)
+	if err != nil {
+		return err
+	}
+	if !v.CanSet() {
+		return fmt.Errorf("setting %q is not writable", path)
+	}
+	incoming := reflect.ValueOf(value)
+	if !incoming.IsValid() {
+		return fmt.Errorf("setting %q received no value", path)
+	}
+	switch {
+	case incoming.Type().AssignableTo(v.Type()):
+		v.Set(incoming)
+	case incoming.Type().ConvertibleTo(v.Type()) && isNumericKind(incoming.Kind()) && isNumericKind(v.Kind()):
+		v.Set(incoming.Convert(v.Type()))
 	default:
-		return fmt.Errorf("unknown setting %q", path)
+		return fmt.Errorf("setting %q expects %s but got %s", path, v.Type(), incoming.Type())
 	}
 	return nil
+}
+
+func isNumericKind(kind reflect.Kind) bool {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	}
+	return false
 }
 
 func settingValuesEqual(a, b any) bool {

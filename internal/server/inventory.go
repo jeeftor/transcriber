@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     fingerprint TEXT,
     coverage TEXT,
     auto_attempts INTEGER DEFAULT 0,
+    auto_done_fingerprint TEXT,
     last_failure INTEGER,
     failure_reason TEXT,
     excluded INTEGER DEFAULT 0,
@@ -75,8 +76,23 @@ CREATE TABLE IF NOT EXISTS automation_state (
 `
 
 func ensureInventorySchema(db *sql.DB) error {
-	_, err := db.Exec(inventorySchema)
-	return err
+	if _, err := db.Exec(inventorySchema); err != nil {
+		return err
+	}
+	// Lightweight migration: databases created before success tracking need
+	// the column added in place. SQLite has no IF NOT EXISTS for columns, so
+	// probe and alter only when absent.
+	var count int
+	row := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('inventory_items') WHERE name='auto_done_fingerprint'`)
+	if err := row.Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.Exec(`ALTER TABLE inventory_items ADD COLUMN auto_done_fingerprint TEXT`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // inventoryFingerprint captures the audio-file identity used for staleness:
@@ -399,9 +415,14 @@ func (s *Store) RecordAutomationFailure(itemID, reason string) {
 		time.Now().Unix(), reason, itemID)
 }
 
-// RecordAutomationSuccess resets backoff state for an automated item.
-func (s *Store) RecordAutomationSuccess(itemID string) {
-	_, _ = s.db.Exec(`UPDATE inventory_items SET auto_attempts=0, last_failure=NULL, failure_reason=NULL WHERE item_id=?`, itemID)
+// RecordAutomationSuccess resets backoff state and records the fingerprint
+// automation transcribed. The fingerprint is the anti-loop guarantee: without
+// it, successful-but-unpublished transcriptions would be picked up as
+// "missing" forever and re-transcribed indefinitely. An audio change (new
+// fingerprint) legitimately re-qualifies the item because the old transcript
+// is stale.
+func (s *Store) RecordAutomationSuccess(itemID, fingerprint string) {
+	_, _ = s.db.Exec(`UPDATE inventory_items SET auto_attempts=0, auto_done_fingerprint=?, last_failure=NULL, failure_reason=NULL WHERE item_id=?`, fingerprint, itemID)
 }
 
 // AutomationEnabledItems returns candidates for automatic transcription:
@@ -414,6 +435,7 @@ func (s *Store) AutomationCandidates(maxAttempts int, cooldown time.Duration, li
 		FROM inventory_items
 		WHERE coverage IN ('missing','partial') AND excluded=0 AND auto_attempts < ?
 			AND (last_failure IS NULL OR last_failure < ?)
+			AND (auto_done_fingerprint IS NULL OR auto_done_fingerprint != fingerprint)
 		ORDER BY duration ASC
 		LIMIT ?`, maxAttempts, time.Now().Add(-cooldown).Unix(), limit)
 	if err != nil {
