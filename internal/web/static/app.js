@@ -50,6 +50,12 @@ const el = {
   inventoryTranscribeSelected: document.getElementById('inventoryTranscribeSelected'),
   inventoryBatchStatus: document.getElementById('inventoryBatchStatus'),
   inventoryTableBody: document.getElementById('inventoryTableBody'),
+  pairModal: document.getElementById('pairModal'),
+  pairModalFor: document.getElementById('pairModalFor'),
+  pairModalClose: document.getElementById('pairModalClose'),
+  pairSearch: document.getElementById('pairSearch'),
+  pairResults: document.getElementById('pairResults'),
+  pairClear: document.getElementById('pairClear'),
   inventoryEmpty: document.getElementById('inventoryEmpty'),
   settingsToggle: document.getElementById('settingsToggle'),
   uploadCard: document.getElementById('uploadCard'),
@@ -521,6 +527,127 @@ async function uploadChapters(job) {
   }
 }
 
+
+// --- EPUB pairing picker ---
+// Ebook catalog is cached for the session of the modal; rescans refresh it
+// on next open. Sorting puts plausible title matches first so the common
+// case is one click with no searching.
+
+function pairNormalize(text) {
+  return (text || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function pairScore(audiobookTitle, ebookTitle) {
+  const a = pairNormalize(audiobookTitle);
+  const e = pairNormalize(ebookTitle);
+  if (!a || !e) return 0;
+  if (a === e) return 100;
+  if (e.includes(a) || a.includes(e)) return 80;
+  const aWords = new Set(a.split(' '));
+  const eWords = new Set(e.split(' '));
+  let shared = 0;
+  for (const word of aWords) if (eWords.has(word)) shared++;
+  return Math.round((shared / Math.max(aWords.size, 1)) * 60);
+}
+
+async function openPairPicker(item) {
+  state.pairItem = item;
+  el.pairModalFor.textContent = `${item.title || item.item_id}${item.author ? ` — ${item.author}` : ''}`;
+  el.pairSearch.value = '';
+  el.pairClear.classList.toggle('hidden', !item.pair_manual);
+  el.pairModal.classList.remove('hidden');
+  el.pairResults.innerHTML = '<div class="pair-empty">loading ebook catalog…</div>';
+  el.pairSearch.focus();
+  try {
+    if (!state.ebookCatalog) {
+      const data = await api('/api/ebooks');
+      state.ebookCatalog = data.items || [];
+    }
+    renderPairResults();
+  } catch (error) {
+    el.pairResults.innerHTML = `<div class="pair-empty">ebook catalog unavailable: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+function renderPairResults() {
+  const item = state.pairItem;
+  if (!item) return;
+  const query = pairNormalize(el.pairSearch.value);
+  const scored = (state.ebookCatalog || []).map((ebook) => {
+    let score = pairScore(item.title, ebook.title);
+    if (query) {
+      const haystack = pairNormalize(`${ebook.title} ${ebook.author || ''}`);
+      if (!haystack.includes(query)) return null;
+      score += 1; // ties broken toward query matches
+    }
+    return { ebook, score };
+  }).filter(Boolean);
+  scored.sort((a, b) => b.score - a.score || (a.ebook.title || '').localeCompare(b.ebook.title || ''));
+  const shown = scored.slice(0, 80);
+  el.pairResults.innerHTML = '';
+  if (!shown.length) {
+    el.pairResults.innerHTML = '<div class="pair-empty">no ebooks match — scan the library first, or the ebook may not be in Audiobookshelf</div>';
+    return;
+  }
+  for (const { ebook } of shown) {
+    const row = document.createElement('div');
+    row.className = 'pair-result' + (item.paired_ebook_id === ebook.item_id ? ' pair-current' : '');
+    const title = document.createElement('span');
+    title.className = 'pair-title';
+    title.textContent = ebook.title || ebook.item_id;
+    const author = document.createElement('span');
+    author.className = 'pair-author';
+    author.textContent = ebook.author || '';
+    row.appendChild(title);
+    row.appendChild(author);
+    row.addEventListener('click', () => setPair(item, ebook));
+    el.pairResults.appendChild(row);
+  }
+}
+
+async function setPair(item, ebook) {
+  try {
+    await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ebook_item_id: ebook.item_id }),
+    });
+    item.paired_ebook_id = ebook.item_id;
+    item.paired_ebook_title = ebook.title;
+    item.pair_manual = true;
+    item.pair_confidence = 1;
+    closePairPicker();
+    renderInventory();
+  } catch (error) {
+    el.pairResults.innerHTML = `<div class="pair-empty">pairing failed: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function clearPair() {
+  const item = state.pairItem;
+  if (!item) return;
+  try {
+    await api(`/api/inventory/items/${encodeURIComponent(item.item_id)}/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ebook_item_id: '' }),
+    });
+    delete item.paired_ebook_id;
+    delete item.paired_ebook_title;
+    delete item.pair_manual;
+    item.pair_confidence = 0;
+    closePairPicker();
+    renderInventory();
+  } catch (error) {
+    el.pairResults.innerHTML = `<div class="pair-empty">clear failed: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+function closePairPicker() {
+  el.pairModal.classList.add('hidden');
+  state.pairItem = null;
+}
+
 function coverageLabel(item) {
   if (item.active_job_id) return 'transcribing';
   return item.coverage || 'unknown';
@@ -626,6 +753,17 @@ function renderInventory() {
     } else {
       ebookCell.textContent = '—';
     }
+    const pairButton = document.createElement('button');
+    pairButton.type = 'button';
+    pairButton.className = 'ghost pair-button';
+    pairButton.textContent = item.paired_ebook_id ? 'change' : 'pair…';
+    pairButton.title = 'pair an ebook manually for vocabulary correction';
+    pairButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openPairPicker(item);
+    });
+    ebookCell.appendChild(document.createTextNode(' '));
+    ebookCell.appendChild(pairButton);
     row.appendChild(ebookCell);
 
     const automationCell = document.createElement('td');
@@ -1471,6 +1609,11 @@ function wireEvents() {
   el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
   el.chaptersDetect.addEventListener('click', () => { if (state.chaptersJob) detectChapters(state.chaptersJob); });
   el.correctionsRun.addEventListener('click', () => { if (state.chaptersJob) runCorrection(state.chaptersJob); });
+  el.pairModalClose.addEventListener('click', closePairPicker);
+  el.pairModal.addEventListener('click', (event) => { if (event.target === el.pairModal) closePairPicker(); });
+  el.pairSearch.addEventListener('input', renderPairResults);
+  el.pairClear.addEventListener('click', clearPair);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !el.pairModal.classList.contains('hidden')) closePairPicker(); });
   el.settingsToggle.addEventListener('click', () => setSettingsOpen(el.settingsCard.classList.contains('hidden')));
   el.absOpenSettings.addEventListener('click', () => setSettingsOpen(true));
   window.addEventListener('hashchange', () => setWorkflow(workflowFromLocation(), false));

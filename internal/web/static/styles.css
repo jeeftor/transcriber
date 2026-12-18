@@ -630,3 +630,65 @@ button.segment.active time { color: var(--good); }
   font-size: 12px;
   padding: 3px 6px;
 }
+
+/* Pairing picker modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+.modal {
+  background: #141a26;
+  border: 1px solid #2a3548;
+  border-radius: 10px;
+  padding: 18px;
+  width: min(560px, 92vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modal input[type="text"] {
+  width: 100%;
+  background: #10151f;
+  border: 1px solid #2a3548;
+  border-radius: 6px;
+  color: #d7e1f2;
+  padding: 8px 10px;
+}
+.pair-results {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 120px;
+  border: 1px solid #1d2432;
+  border-radius: 8px;
+}
+.pair-result {
+  padding: 8px 12px;
+  border-bottom: 1px solid #1d2432;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: baseline;
+}
+.pair-result:hover { background: #1a2233; }
+.pair-result:last-child { border-bottom: none; }
+.pair-result .pair-title { color: #d7e1f2; }
+.pair-result .pair-author { color: #7d8ea8; font-size: 12px; white-space: nowrap; }
+.pair-current {
+  background: #16283a;
+}
+.pair-empty {
+  padding: 20px;
+  text-align: center;
+  color: #7d8ea8;
+}
+button.pair-button {
+  font-size: 11px;
+  padding: 2px 8px;
+}

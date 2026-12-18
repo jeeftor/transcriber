@@ -259,7 +259,23 @@
         <div id="segments" class="segments"></div>
       </div>
     </section>
+
   </main>
+
+      <div id="pairModal" class="modal-backdrop hidden" role="dialog" aria-labelledby="pairModalTitle">
+        <div class="modal">
+          <div class="section-heading">
+            <h3 id="pairModalTitle">Pair ebook</h3>
+            <button id="pairModalClose" class="ghost" type="button">close</button>
+          </div>
+          <p id="pairModalFor" class="hint"></p>
+          <input id="pairSearch" type="text" placeholder="Search ebooks by title or author…" autocomplete="off">
+          <div class="job-actions">
+            <button id="pairClear" class="ghost hidden" type="button">clear manual pairing</button>
+          </div>
+          <div id="pairResults" class="pair-results"></div>
+        </div>
+      </div>
 
   <script src="/app.js" defer></script>
 </body>
