@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.4
+
+- Check mounted audio before uploading chapters, including when Audiobookshelf has yet to rescan the source file.
+- Add a disposable Audiobookshelf and CPU Whisper rehearsal that verifies chunk resume and published sidecar indexing.
+
 ## 0.14.3
 
 - Confirm or change EPUB pairings in the Audiobookshelf book card. Correction can download a confirmed or attached EPUB when its library is outside the local mounts.

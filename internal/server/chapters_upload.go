@@ -103,7 +103,7 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
 		return
 	}
-	if err := validateChapterSource(job, item); err != nil {
+	if err := s.validateChapterSource(job, item); err != nil {
 		writeError(w, http.StatusConflict, err)
 		return
 	}
@@ -156,7 +156,7 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "uploaded", "chapters": len(chapters)})
 }
 
-func validateChapterSource(job Job, item *abs.LibraryItem) error {
+func (s *Server) validateChapterSource(job Job, item *abs.LibraryItem) error {
 	files := make([]abs.AudioFile, 0, len(item.Media.AudioFiles))
 	for _, file := range item.Media.AudioFiles {
 		if !file.Invalid && !file.Exclude {
@@ -175,6 +175,11 @@ func validateChapterSource(job Job, item *abs.LibraryItem) error {
 			(source.Size > 0 && source.Size != file.Metadata.Size) ||
 			(source.MtimeMs > 0 && source.MtimeMs != file.Metadata.MtimeMs) {
 			return changed
+		}
+		if direct := s.directAudioPath(file.Metadata.Path); direct != "" {
+			if err := s.validateMountedAudio(job, i, direct); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

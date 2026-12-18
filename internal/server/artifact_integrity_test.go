@@ -8,7 +8,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeeftor/transcriber/internal/abs"
 )
+
+func TestChapterUploadRejectsMountedReplacementBeforeRescan(t *testing.T) {
+	library := t.TempDir()
+	audio := filepath.Join(library, "book.mp3")
+	if err := os.WriteFile(audio, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	job := Job{Files: []AudioFile{{Source: &AudioFileSource{ServerPath: audio, Ino: "original", Size: 3}}}}
+	stale := &abs.LibraryItem{Media: abs.Media{AudioFiles: []abs.AudioFile{{
+		LibraryFile: abs.LibraryFile{Ino: "original", Metadata: abs.FileMetadata{Path: audio, Size: 3}},
+	}}}}
+	api := NewServer(nil, nil, Config{ABSLibraryRoots: []string{library}})
+	if err := api.validateChapterSource(job, stale); err == nil {
+		t.Fatal("chapter upload accepted stale metadata after the mounted source was replaced")
+	}
+}
 
 func TestCorrectionReportsCurrentPair(t *testing.T) {
 	fake, store, api, _ := automationFixture(t)

@@ -28,7 +28,7 @@ docker run -d --name transcriber --read-only --restart unless-stopped \
   -v transcriber-config:/config \
   -v transcriber-data:/data \
   -e WHISPER_ENDPOINT=http://whisper-backend.example.lan:13305 \
-  ghcr.io/jeeftor/transcriber-server:0.14.3
+  ghcr.io/jeeftor/transcriber-server:0.14.4
 ```
 
 Then open <http://127.0.0.1:8087/>.

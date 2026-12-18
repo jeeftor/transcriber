@@ -96,4 +96,4 @@ Absolute local filesystem paths shall not be exposed through public job API resp
 
 Chapter update is a destructive metadata replacement operation. Initial implementation shall require explicit user review/confirmation. Before upload, existing Audiobookshelf chapters shall be fetched and preserved as a backup artifact.
 
-Chapter upload compares the current playable files with the job's recorded source metadata and validates chapter intervals against the current media duration when available. Each attempt writes a unique atomic backup. To restore, review the backup's item ID and chapter list, then submit those chapters for that same item through a completed job whose audio still matches.
+Chapter upload compares the current playable files with the job's recorded source metadata, checks mounted audio even before an Audiobookshelf rescan, and validates chapter intervals against the current media duration when available. Each attempt writes a unique atomic backup. To restore, review the backup's item ID and chapter list, then submit those chapters for that same item through a completed job whose audio still matches.
