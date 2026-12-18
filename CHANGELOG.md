@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+- Container image moves to `ghcr.io/jeeftor/transcriber-server`. The legacy `transcriber` GHCR package predates the repository rewrite and is not writable by this repository's Actions token (early images were published before the current repository history), which blocked every release since v0.4.0. A fresh package name is automatically linked to this repository on first workflow push. Update deployments: `image: ghcr.io/jeeftor/transcriber-server:0.10.2`.
+
 ## 0.10.1
 
 - Fixed gofmt formatting regressions that blocked the v0.8.0–v0.10.0 release pipelines; `make test` now enforces formatting locally so CI cannot catch what local verification misses.

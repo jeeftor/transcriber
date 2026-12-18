@@ -26,7 +26,7 @@ The hygiene gate in `scripts/hygiene-scan.py` shall scan both the working tree a
 The canonical image name shall be:
 
 ```text
-ghcr.io/jeeftor/transcriber
+ghcr.io/jeeftor/transcriber-server
 ```
 
 Release tags shall be stable semantic-version tags of the form `vX.Y.Z`. The first public Transcriber release is `v0.2.0`. The pre-rename `v0.1.1` image was published only briefly under the former private package name and was never publicly pullable.
