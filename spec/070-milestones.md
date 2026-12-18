@@ -58,7 +58,7 @@ Acceptance criteria:
 
 ## Milestone 3 — configuration, backend visibility, metrics, and benchmarking
 
-Status: partial — `.env` loading, YAML-backed settings editor/API, backend visibility, aggregate health, and initial benchmark runner are implemented; per-backend capabilities, capacity-aware scheduling, hot reload/restart orchestration, and per-part operational metrics remain specified
+Status: substantially implemented — `.env` loading, YAML-backed settings editor/API, capacity/health-aware backend scheduling (least-loaded slot assignment, per-backend concurrency caps, health probing, degradation rather than starvation), and per-backend operational metrics (chunks, audio hours, failures) are implemented; hot reload/restart orchestration remains specified future work
 
 Scope:
 

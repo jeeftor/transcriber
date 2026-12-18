@@ -247,10 +247,6 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 					if workCtx.Err() != nil {
 						return
 					}
-					chunkBackend := backend
-					if len(m.backends) > 0 {
-						chunkBackend = m.backends[int(m.nextBackend.Add(1)-1)%len(m.backends)]
-					}
 
 					chunkFile := filepath.Join(chunksDir, fmt.Sprintf("%03d-c%02d%s", fileIndex+1, planned.Index, ext))
 					if err := tools.ExtractChunk(workCtx, audioFile.Path, chunkFile, planned.Start, planned.End); err != nil {
@@ -261,8 +257,22 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 						return
 					}
 
+					chunkBackend, release, acquireErr := m.pool.Acquire(workCtx)
+					if acquireErr != nil {
+						if workCtx.Err() == nil {
+							cancelWork()
+							errCh <- fmt.Errorf("acquire backend slot: %w", acquireErr)
+						}
+						return
+					}
 					chunkStarted := time.Now()
 					part, rawPart, transcribeErr := chunkBackend.Client.TranscribeFile(workCtx, chunkFile, safeFilename(audioFile.Name)+fmt.Sprintf(".c%02d", planned.Index)+ext, job.Model)
+					release()
+					if transcribeErr == nil {
+						m.pool.RecordSuccess(chunkBackend.ID, planned.End-planned.Start)
+					} else {
+						m.pool.RecordFailure(chunkBackend.ID, transcribeErr)
+					}
 					// Extraction artifacts are intermediates; the durable artifact is
 					// the backend response JSON. Delete even on failure.
 					_ = os.Remove(chunkFile)

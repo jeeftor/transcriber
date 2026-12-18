@@ -24,6 +24,7 @@ type Manager struct {
 	ebookResolver        func(serverPath string) string
 	store                *Store
 	backends             []Backend
+	pool                 *BackendPool
 	absClient            *abs.Client
 	queueMu              sync.Mutex
 	pending              []string
@@ -43,7 +44,7 @@ func NewManager(store *Store, backends []Backend, workers int, transcriptionTime
 	if workers < 1 {
 		workers = 1
 	}
-	return &Manager{
+	m := &Manager{
 		store:                store,
 		backends:             backends,
 		queueWake:            make(chan struct{}, workers),
@@ -52,6 +53,19 @@ func NewManager(store *Store, backends []Backend, workers int, transcriptionTime
 		wordVTT:              wordVTT,
 		cancels:              make(map[string]context.CancelFunc),
 	}
+	m.pool = NewBackendPool(backends, 1)
+	return m
+}
+
+// SetBackendPool replaces the default pool (used in tests and for configured
+// per-backend concurrency). Must be called before Start.
+func (m *Manager) SetBackendPool(pool *BackendPool) {
+	m.pool = pool
+}
+
+// BackendPool exposes the pool for the operator API and health probing.
+func (m *Manager) BackendPool() *BackendPool {
+	return m.pool
 }
 
 func (m *Manager) Start(ctx context.Context) {
@@ -376,7 +390,19 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 					appendJobEvent(j, "transcribe", fmt.Sprintf("sent %.1f MB to %s using %s; waiting for backend response", float64(prepared.Size)/(1024*1024), backend.Name, job.Model), index+1, prepared.Name)
 				})
 				transcribeStarted := time.Now()
-				part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
+				acquired, release, acquireErr := m.pool.Acquire(fileCtx)
+				if acquireErr != nil {
+					err = acquireErr
+				} else {
+					backend = acquired
+					part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
+					release()
+					if err == nil {
+						m.pool.RecordSuccess(backend.ID, part.Duration)
+					} else {
+						m.pool.RecordFailure(backend.ID, err)
+					}
+				}
 				if err == nil {
 					m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Since(transcribeStarted).Round(time.Second)), index+1, prepared.Name)
 				}

@@ -125,3 +125,20 @@ Backend API keys shall not be committed or exposed through the browser API. Brow
 - cross-backend quality scoring
 - speculative/hedged duplicate transcription
 - using realtime streaming as the authoritative long-book transcript path
+
+
+## Capacity/health-aware scheduling — implemented
+
+Transcription backends are managed through a slot pool rather than round
+robin. Each backend has a configurable concurrency cap
+(`transcription.backend_max_concurrent`, default 1 — whisper-class servers are
+effectively single-threaded, and extra requests only queue inside the backend).
+Workers acquire slots with least-loaded healthy-first selection, block while
+every slot is busy, and degrade to unhealthy backends rather than starving the
+queue when all probes fail (a missing health endpoint, e.g. plain whisper.cpp,
+is treated as indeterminate rather than dead). A background prober checks
+`/v1/health` every 30 seconds and flips assignment immediately on health
+changes. Per-backend metrics — completed chunks, audio hours processed,
+failures, last error — are exposed at `GET /api/backends`; slot acquisition
+wraps both whole-file transcription and every individual chunk request, so
+chunk parallelism never exceeds real backend capacity.

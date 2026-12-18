@@ -76,6 +76,7 @@ type TranscriptionFileConfig struct {
 	Model                string   `yaml:"model" json:"model"`
 	APIKey               string   `yaml:"api_key" json:"-"`
 	VTTWordTimestamps    bool     `yaml:"vtt_word_timestamps" json:"vtt_word_timestamps"`
+	BackendMaxConcurrent int      `yaml:"backend_max_concurrent" json:"backend_max_concurrent"`
 	ChunkingEnabled      bool     `yaml:"chunking_enabled" json:"chunking_enabled"`
 	ChunkTargetDuration  string   `yaml:"chunk_target_duration" json:"chunk_target_duration"`
 	ChunkMinFileDuration string   `yaml:"chunk_min_file_duration" json:"chunk_min_file_duration"`
@@ -126,6 +127,7 @@ var fieldDefs = []fieldDef{
 	{Path: "transcription.model", Section: "Transcription backends", Label: "Whisper model", Type: "string", Env: []string{"WHISPER_MODEL", "LEMONADE_TRANSCRIBE_MODEL"}, Help: "Model name sent to the transcription backend. Whisper-Large-v3-Turbo is needed for timestamped output on Lemonade."},
 	{Path: "transcription.api_key", Section: "Transcription backends", Label: "Whisper API key", Type: "secret", Env: []string{"WHISPER_API_KEY", "LEMONADE_API_KEY"}, Secret: true, Help: "Optional bearer token for the transcription backend. Values are write-only in this interface."},
 	{Path: "transcription.vtt_word_timestamps", Section: "Transcription backends", Label: "Word-level WebVTT", Type: "bool", Env: []string{"VTT_WORD_TIMESTAMPS"}, Help: "Emit inline word timestamp tags in WebVTT when the backend returns word timings."},
+	{Path: "transcription.backend_max_concurrent", Section: "Transcription", Label: "Max concurrent requests per backend", Type: "int", Env: []string{"TRANSCRIBE_BACKEND_MAX_CONCURRENT"}, Help: "Simultaneous transcription requests sent to each backend. Whisper-class servers are effectively single-threaded; values above 1 queue inside the backend. Default 1."},
 	{Path: "transcription.chunking_enabled", Section: "Long-file chunking", Label: "Chunking enabled", Type: "bool", Env: []string{"CHUNKING_ENABLED"}, Help: "Split very long audio files at silence midpoints so transcription survives backend timeouts and shows granular progress."},
 	{Path: "transcription.chunk_target_duration", Section: "Long-file chunking", Label: "Target chunk duration", Type: "duration", Env: []string{"CHUNK_TARGET_DURATION"}, Help: "Nominal length of each chunk, for example 20m. Silence midpoints shift actual boundaries slightly."},
 	{Path: "transcription.chunk_min_file_duration", Section: "Long-file chunking", Label: "Minimum chunked file duration", Type: "duration", Env: []string{"CHUNK_MIN_FILE_DURATION"}, Help: "Files shorter than this transcribe whole. Example: 45m."},

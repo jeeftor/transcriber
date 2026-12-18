@@ -73,6 +73,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/settings", s.handleSettingsView)
 	mux.HandleFunc("PATCH /api/settings", s.handleSettingsPatch)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/backends", s.handleBackends)
 	mux.HandleFunc("GET /api/version", s.handleVersion)
 	mux.HandleFunc("GET /healthz", s.handleLiveness)
 	mux.HandleFunc("GET /api/abs/status", s.handleABSStatus)
@@ -452,6 +453,12 @@ func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleLiveness(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleBackends exposes live capacity, health, and throughput metrics for
+// each configured transcription backend.
+func (s *Server) handleBackends(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"backends": s.manager.BackendPool().Status()})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

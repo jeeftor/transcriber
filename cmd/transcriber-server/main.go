@@ -104,6 +104,9 @@ func main() {
 		log.Fatalf("configure transcription backends: %v", err)
 	}
 	manager := server.NewManager(store, backends, cfg.Server.Workers, transcriptionTimeout, cfg.Transcription.VTTWordTimestamps)
+	if cfg.Transcription.BackendMaxConcurrent > 0 {
+		manager.SetBackendPool(server.NewBackendPool(backends, cfg.Transcription.BackendMaxConcurrent))
+	}
 	manager.SetABSClient(absClient)
 	manager.SetEbookResolver(func(serverPath string) string {
 		return server.ResolveDirectPath(serverPath, cfg.Audiobookshelf.LibraryRoots, cfg.Audiobookshelf.PathMappings)
@@ -132,6 +135,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	manager.Start(ctx)
+	manager.BackendPool().StartProbing(ctx, 30*time.Second)
 
 	api := server.NewServer(manager, backends, server.Config{
 		DefaultModel:       cfg.Transcription.Model,

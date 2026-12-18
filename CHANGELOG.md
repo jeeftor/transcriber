@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Capacity/health-aware backend scheduling replaces round robin: least-loaded slot assignment with per-backend concurrency caps (`transcription.backend_max_concurrent`, default 1), blocking acquisition while all slots are busy, and graceful degradation to unhealthy backends rather than queue starvation. Directly addresses the zombie-backend failure mode where a wedged whisper process silently absorbed requests for hours.
+- Backend health probing every 30s against `/v1/health`; missing endpoints (plain whisper.cpp) are indeterminate, not dead. Health changes take effect on assignment immediately.
+- `GET /api/backends` operator surface: health, in-flight count, capacity, completed chunks, audio hours processed, failure count, last error per backend.
+
 ## 0.10.2
 
 - Container image moves to `ghcr.io/jeeftor/transcriber-server`. The legacy `transcriber` GHCR package predates the repository rewrite and is not writable by this repository's Actions token (early images were published before the current repository history), which blocked every release since v0.4.0. A fresh package name is automatically linked to this repository on first workflow push. Update deployments: `image: ghcr.io/jeeftor/transcriber-server:0.10.2`.
