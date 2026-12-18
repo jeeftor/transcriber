@@ -12,7 +12,30 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
+
+func TestCompareEPUBCorrectionsCountsEachCueOnce(t *testing.T) {
+	original := transcribe.Transcript{Duration: 120, Segments: []transcribe.Segment{
+		{Start: 3, Text: "kivrin", Words: []transcribe.Word{{Word: "kivrin"}}},
+		{Start: 53, Text: "word", Words: []transcribe.Word{{Word: "kivrin"}}},
+		{Start: 112, Text: "unchanged"},
+	}}
+	corrected := transcribe.Transcript{Segments: []transcribe.Segment{
+		{Start: 3, Text: "Kivrin", Words: []transcribe.Word{{Word: "Kivrin"}}},
+		{Start: 53, Text: "word", Words: []transcribe.Word{{Word: "Kivrin"}}},
+		{Start: 112, Text: "unchanged"},
+	}}
+	plain := compareEPUBCorrections(original, corrected, false)
+	if plain.ChangedCues != 1 || plain.ChangedByTime[0] != 1 || plain.TotalCues != 3 {
+		t.Fatalf("plain cue comparison = %+v", plain)
+	}
+	wordTimed := compareEPUBCorrections(original, corrected, true)
+	if wordTimed.ChangedCues != 2 || wordTimed.ChangedByTime[0] != 1 || wordTimed.ChangedByTime[5] != 1 {
+		t.Fatalf("word-timed cue comparison = %+v", wordTimed)
+	}
+}
 
 // writeTestEPUB builds a minimal valid EPUB with the given body text.
 func writeTestEPUB(t *testing.T, path, bodyText string) {
@@ -159,6 +182,19 @@ func TestEbookCorrectionEndToEnd(t *testing.T) {
 	}
 	if manager.currentCorrection(ctx, completeJob) == nil {
 		t.Fatal("complete correction set failed validation")
+	}
+	report := manager.currentCorrection(ctx, completeJob)
+	if report.Comparison == nil || report.Comparison.ChangedCues != 1 {
+		t.Fatalf("correction report comparison = %+v", report.Comparison)
+	}
+	found := false
+	for _, event := range completeJob.Events {
+		if event.Stage == "epub-compare" && strings.Contains(event.Message, "changed 1 of") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("EPUB comparison missing from job activity")
 	}
 	if err := os.WriteFile(filepath.Join(jobDir, "files", "001.corrected.vtt"), []byte("different correction generation"), 0600); err != nil {
 		t.Fatal(err)

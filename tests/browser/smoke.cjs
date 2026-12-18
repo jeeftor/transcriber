@@ -177,6 +177,17 @@ async function main() {
     await page.locator('#chaptersUpload').click();
     await page.getByText(/uploaded .* chapters to Audiobookshelf/i).first().waitFor();
     assert.equal(publishedChapters[0].title, 'Reviewed opening');
+    await page.route(/\/api\/jobs\/[a-f0-9]+\/correct$/, route => route.fulfill({ json: {
+      total_replacements: 1,
+      vocabulary_terms: 6,
+      corrections: [{ before: 'kivrin', after: 'Kivrin', kind: 'case', count: 1 }],
+      comparison: { duration_seconds: 6, total_cues: 2, changed_cues: 1, changed_by_time: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    } }));
+    await page.getByRole('button', { name: 'run correction' }).click();
+    const activity = page.getByRole('region', { name: 'Activity' });
+    await activity.getByText('1 of 2 transcript cues changed').waitFor();
+    await activity.getByText('kivrin → Kivrin', { exact: true }).waitFor();
+    assert.equal(await activity.getByRole('img').count(), 12);
     await page.locator('#publishJob').click();
     await page.getByText(/publication|published/i).first().waitFor();
     assert.match(await fs.readFile(path.join(library, 'Fixture.vtt'), 'utf8'), /fixture transcript/);

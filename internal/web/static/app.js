@@ -106,6 +106,7 @@ const el = {
   chaptersUpload: document.getElementById('chaptersUpload'),
   chaptersDetect: document.getElementById('chaptersDetect'),
   correctionsPanel: document.getElementById('correctionsPanel'),
+  epubComparison: document.getElementById('epubComparison'),
   correctionsMeta: document.getElementById('correctionsMeta'),
   correctionsList: document.getElementById('correctionsList'),
   correctionsRun: document.getElementById('correctionsRun'),
@@ -421,12 +422,14 @@ function setWorkflow(workflow, updateHash = true) {
 
 async function loadCorrections(job) {
   el.correctionsPanel.classList.add('hidden');
+  el.epubComparison.classList.add('hidden');
   el.correctionsRun.classList.add('hidden');
   el.correctionsList.innerHTML = '';
   if (!job || job.status !== 'complete' || !job.abs) return;
   // The run button is available for any complete ABS job; pairing decides
   // whether correction actually does anything.
   el.correctionsRun.classList.remove('hidden');
+  el.correctionsPanel.classList.remove('hidden');
   if (!job.correction_count) {
     el.correctionsPanel.classList.remove('hidden');
     el.correctionsMeta.textContent = 'not run yet';
@@ -434,11 +437,12 @@ async function loadCorrections(job) {
   }
   try {
     const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/corrections`);
-    renderCorrections(artifact);
+    if (state.selectedId === job.id) renderCorrections(artifact);
   } catch (error) {
-    if (!/404|not found/i.test(error.message)) {
-      el.correctionsMeta.textContent = `corrections unavailable: ${error.message}`;
-    }
+    if (state.selectedId !== job.id) return;
+    el.correctionsMeta.textContent = error.message === 'no corrections for this job'
+      ? 'Run correction to generate a current comparison.'
+      : `corrections unavailable: ${error.message}`;
   }
 }
 
@@ -448,6 +452,7 @@ function renderCorrections(artifact) {
   el.correctionsMeta.textContent = `${artifact.total_replacements} replacements · ${corrections.length} distinct · ${artifact.vocabulary_terms} vocabulary terms`;
   el.correctionsList.innerHTML = '';
   const sorted = [...corrections].sort((a, b) => b.count - a.count);
+  renderEPUBComparison(artifact.comparison, sorted);
   const shown = sorted.slice(0, 60);
   for (const correction of shown) {
     const row = document.createElement('div');
@@ -474,20 +479,46 @@ function renderCorrections(artifact) {
   }
 }
 
+function renderEPUBComparison(comparison, corrections) {
+  const panel = el.epubComparison;
+  panel.classList.toggle('hidden', !comparison);
+  if (!comparison) return;
+  const { changed_cues, total_cues, changed_by_time, duration_seconds } = comparison;
+  const peak = Math.max(1, ...changed_by_time);
+  const bars = changed_by_time.map((count, i) => {
+    const start = i === 0 ? '0s' : formatDuration(duration_seconds * i / changed_by_time.length);
+    const end = formatDuration(duration_seconds * (i + 1) / changed_by_time.length);
+    const label = `${start}–${end} · ${count} cues changed`;
+    return `<span title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" role="img"><i style="height:${100 * count / peak}%"></i></span>`;
+  });
+  panel.innerHTML = `
+    <h4>EPUB vocabulary comparison</h4>
+    <p>${changed_cues.toLocaleString()} of ${total_cues.toLocaleString()} transcript cues changed</p>
+    ${duration_seconds > 0 && changed_cues > 0 ? `
+      <div class="epub-bars" role="group" aria-label="Changed cues by audiobook position">${bars.join('')}</div>
+      <div class="epub-axis"><span>Start</span><span>${formatDuration(duration_seconds)}</span></div>
+    ` : ''}
+    ${corrections.length ? `<p class="epub-examples">${corrections.slice(0, 3).map(change => `<span>${escapeHtml(change.before)} → ${escapeHtml(change.after)}</span>`).join('')}</p>` : ''}
+  `;
+}
+
 async function runCorrection(job) {
   el.correctionsRun.disabled = true;
   el.correctionsMeta.textContent = 'running correction (large books take a moment)…';
   try {
     const result = await api(`/api/jobs/${encodeURIComponent(job.id)}/correct`, { method: 'POST' });
+    if (state.selectedId !== job.id) return;
     if (result && result.corrections && result.corrections.length > 0) {
       renderCorrections(result);
     } else {
+      el.epubComparison.classList.add('hidden');
       el.correctionsMeta.textContent = 'no corrections applied — no backing ebook paired, or vocabulary already correct';
     }
   } catch (error) {
-    el.correctionsMeta.textContent = `correction failed: ${error.message}`;
+    if (state.selectedId === job.id) el.correctionsMeta.textContent = `correction failed: ${error.message}`;
+  } finally {
+    el.correctionsRun.disabled = false;
   }
-  el.correctionsRun.disabled = false;
 }
 
 function parseChapterTime(value) {
@@ -1342,7 +1373,7 @@ function renderJobEvents(job) {
   el.jobEvents.innerHTML = events.slice(-30).reverse().map(event => `
     <div class="job-event">
       <time title="${escapeHtml(event.time)}">${escapeHtml(formatClock(event.time))}</time>
-      <span class="event-stage">${escapeHtml(event.stage || 'event')}</span>
+      <span class="event-stage">${event.stage === 'epub-compare' ? 'EPUB' : escapeHtml(event.stage || 'event')}</span>
       <span class="event-message">${escapeHtml(event.message || '')}${event.file_name ? ` <em>· ${escapeHtml(event.file_name)}</em>` : ''}</span>
     </div>
   `).join('');
