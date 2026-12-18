@@ -41,7 +41,7 @@ Go tests use fixture Audiobookshelf and transcription servers for import, downlo
 
 For a local browser run, install the Playwright JavaScript package and its Chromium browser outside the production runtime. Run `make test-browser` with `TRANSCRIBER_PLAYWRIGHT_MODULE` pointing to the package directory if it is installed outside the checkout. Set `TRANSCRIBER_CHROMIUM` to a compatible headless Chromium binary when using an existing installation.
 
-A later optional tagged Docker harness may run a real Audiobookshelf container with resettable public-domain fixture media. Production Audiobookshelf shall never be required for normal tests.
+The separate **Real-service deployment rehearsal** workflow uses digest-pinned Audiobookshelf and CPU Whisper containers with generated speech. It exercises import, interruption during transcription, restart from a saved chunk, and sidecar publication. Run it manually from GitHub Actions or locally with Docker, ffmpeg, eSpeak NG, and a built server using `python3 tests/deployment/rehearsal.py ./transcriber-server`. The normal test suite uses fixture services.
 
 ## TB-5: Operational metrics
 

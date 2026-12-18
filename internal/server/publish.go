@@ -202,22 +202,8 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite,
 	if audioPath == "" {
 		return nil, errors.New("direct library file is unavailable; configure/mount ABS library roots")
 	}
-	fingerprint, err := fingerprintAudioFile(audioPath)
-	if err != nil {
-		return nil, redactFilesystemError(err)
-	}
-	if (audioFile.Source.Size > 0 && audioFile.Source.Size != fingerprint.Size) ||
-		(audioFile.Source.MtimeMs > 0 && audioFile.Source.MtimeMs != fingerprint.ModTime.UnixMilli()) {
-		return nil, errors.New("Audiobookshelf source audio changed since import; transcribe it again")
-	}
-	if audioFile.Path == audioPath {
-		recorded, readErr := os.ReadFile(filepath.Join(s.manager.Store().JobDir(job.ID), "parts", fmt.Sprintf("%03d.fingerprint", index+1)))
-		if readErr == nil && string(recorded) != formatAudioFingerprint(fingerprint) {
-			return nil, errors.New("Audiobookshelf source audio changed since transcription; transcribe it again")
-		}
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			return nil, fmt.Errorf("read source fingerprint: %w", redactFilesystemError(readErr))
-		}
+	if err := s.validateMountedAudio(job, index, audioPath); err != nil {
+		return nil, err
 	}
 
 	type pendingWrite struct {
@@ -282,6 +268,29 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite,
 func transcriptSidecarPath(audioPath, format string) string {
 	ext := filepath.Ext(audioPath)
 	return strings.TrimSuffix(audioPath, ext) + "." + format
+}
+
+// validateMountedAudio compares a mounted source with the import and transcription records.
+func (s *Server) validateMountedAudio(job Job, index int, audioPath string) error {
+	file := job.Files[index]
+	fingerprint, err := fingerprintAudioFile(audioPath)
+	if err != nil {
+		return redactFilesystemError(err)
+	}
+	if (file.Source.Size > 0 && file.Source.Size != fingerprint.Size) ||
+		(file.Source.MtimeMs > 0 && file.Source.MtimeMs != fingerprint.ModTime.UnixMilli()) {
+		return errors.New("Audiobookshelf source audio changed since import; transcribe it again")
+	}
+	if file.Path == audioPath {
+		recorded, err := os.ReadFile(filepath.Join(s.manager.Store().JobDir(job.ID), "parts", fmt.Sprintf("%03d.fingerprint", index+1)))
+		if err == nil && string(recorded) != formatAudioFingerprint(fingerprint) {
+			return errors.New("Audiobookshelf source audio changed since transcription; transcribe it again")
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("read source fingerprint: %w", redactFilesystemError(err))
+		}
+	}
+	return nil
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
