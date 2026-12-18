@@ -179,13 +179,20 @@ def rehearse(binary: Path, root: Path, abs_url: str, whisper_url: str) -> None:
     selected = wait_for(lambda: request(items, token=token).get("results"), 90, "the generated audiobook")
     item_id = selected[0]["id"]
     wait_for(lambda: request(whisper_url + "/v1/models"), 120, "CPU Whisper")
+    request(f"{whisper_url}/v1/models/{MODEL}", {}, timeout=180)
     with paused_whisper(whisper_url) as (proxy, paused):
         with transcriber(binary, root, abs_url, token, proxy) as base:
             job = request(f"{base}/api/abs/items/{item_id}/transcribe", {})
             job_id = job["id"]
-            if not paused.wait(240):
+
+            def first_chunk_done() -> bool:
+                """Surface transcription failures immediately while waiting for the pause."""
                 details = request(f"{base}/api/jobs/{job_id}")
-                raise RuntimeError(f"Second Whisper request never started: {details}")
+                if details["status"] in {"failed", "canceled", "complete"} and not paused.is_set():
+                    raise RuntimeError(f"Second Whisper request never started: {details}")
+                return paused.is_set()
+
+            wait_for(first_chunk_done, 240, "the second Whisper request")
         with transcriber(binary, root, abs_url, token, proxy) as base:
             job_url = f"{base}/api/jobs/{job_id}"
 
@@ -202,6 +209,13 @@ def rehearse(binary: Path, root: Path, abs_url: str, whisper_url: str) -> None:
             assert result["status"] == "complete" and not result.get("scan_error"), result
             sidecars = root / "library" / "Generated Audiobook"
             assert "-->" in (sidecars / "Generated Audiobook.vtt").read_text()
+            def has_visible_sidecars() -> bool:
+                """Check that Audiobookshelf indexed both published artifacts."""
+                item = request(f"{abs_url}/api/items/{item_id}?expanded=1", token=token)
+                names = {entry["metadata"]["filename"] for entry in item.get("libraryFiles", [])}
+                return {"Generated Audiobook.vtt", "Generated Audiobook.srt"} <= names
+
+            wait_for(has_visible_sidecars, 60, "Audiobookshelf sidecar indexing")
     print("Whisper generated timed text, Transcriber resumed a saved chunk after restart, and Audiobookshelf accepted sidecar publication.")
 
 
