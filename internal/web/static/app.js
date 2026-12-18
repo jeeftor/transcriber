@@ -1423,6 +1423,11 @@ async function searchABSBooks() {
   if (!libraryID) return;
   const token = (state.abs.searchToken || 0) + 1;
   state.abs.searchToken = token;
+  state.abs.selectionRequest?.abort();
+  state.abs.selectedItem = null;
+  el.absItemDetail.classList.add('hidden');
+  el.absTranscribe.classList.add('hidden');
+  el.absTranscribe.disabled = true;
   hideABSError();
   el.absResults.className = 'abs-results empty';
   el.absResults.textContent = 'Loading Audiobookshelf books…';
@@ -1434,10 +1439,6 @@ async function searchABSBooks() {
     state.abs.results = data.results || [];
     state.abs.total = data.total || 0;
     state.abs.searched = Boolean(query);
-    state.abs.selectedItem = null;
-    el.absItemDetail.classList.add('hidden');
-    el.absTranscribe.classList.add('hidden');
-    el.absTranscribe.disabled = true;
     renderABSResults();
   } catch (error) {
     if (state.abs.searchToken !== token) return;
@@ -1480,29 +1481,58 @@ function renderABSResults() {
 async function selectABSItem(itemID, button) {
   for (const candidate of el.absResults.querySelectorAll('.abs-result')) candidate.classList.remove('selected');
   if (button) button.classList.add('selected');
-  const token = (state.abs.selectToken || 0) + 1;
-  state.abs.selectToken = token;
+  state.abs.selectionRequest?.abort();
+  const request = new AbortController();
+  state.abs.selectionRequest = request;
+  state.abs.selectedItem = null;
+  const itemPath = `/api/abs/items/${encodeURIComponent(itemID)}`;
   hideABSError();
   el.absItemDetail.classList.remove('hidden');
   el.absItemDetail.textContent = 'Loading book details…';
   el.absTranscribe.classList.add('hidden');
   el.absTranscribe.disabled = true;
   try {
-    const item = await api(`/api/abs/items/${encodeURIComponent(itemID)}`);
-    if (state.abs.selectToken !== token) return;
+    const item = await api(itemPath, { signal: request.signal });
+    if (request.signal.aborted) return;
     state.abs.selectedItem = item;
     const filePreview = (item.audio_files || []).slice(0, 8).map(file => `<div>• ${escapeHtml(file.filename)} · ${formatDuration(file.duration)}</div>`).join('');
     const more = (item.audio_files || []).length > 8 ? `<div>… ${item.audio_files.length - 8} more files</div>` : '';
     el.absItemDetail.innerHTML = `
-      <strong>${escapeHtml(item.title || 'Untitled')}</strong><br>
-      ${escapeHtml(item.author || 'Unknown author')} · ${formatDuration(item.duration)}<br>
-      ${item.num_audio_files || item.audio_files?.length || 0} audio files · ${item.has_ebook || item.ebook ? 'backing ebook available' : 'no backing ebook'} · ${item.chapter_count || 0} existing ABS chapters
+      <div class="abs-book-heading">
+        <img class="abs-book-cover hidden" alt="">
+        <div>
+          <strong>${escapeHtml(item.title || 'Untitled')}</strong><br>
+          ${escapeHtml(item.author || 'Unknown author')} · ${formatDuration(item.duration)}<br>
+          ${item.num_audio_files || item.audio_files?.length || 0} audio files · ${item.chapter_count || 0} existing ABS chapters
+          ${item.has_ebook || item.ebook ? '<div>Attached ebook available</div>' : ''}
+          <div class="abs-epub-match" role="status"></div>
+        </div>
+      </div>
       <div>${filePreview}${more}</div>
     `;
+    const cover = el.absItemDetail.querySelector('.abs-book-cover');
+    cover.addEventListener('load', () => cover.classList.remove('hidden'), { once: true });
+    cover.src = `${itemPath}/cover`;
     el.absTranscribe.classList.remove('hidden');
     el.absTranscribe.disabled = false;
+    if (item.num_audio_files || item.audio_files?.length) {
+      const epub = el.absItemDetail.querySelector('.abs-epub-match');
+      epub.textContent = 'Searching Audiobookshelf for a matching EPUB…';
+      try {
+        const result = await api(`${itemPath}/epub-match`, { signal: request.signal });
+        if (request.signal.aborted) return;
+        if (result.match) {
+          const { title, author, library } = result.match;
+          epub.textContent = `EPUB match · ${title}${author ? ` by ${author}` : ''} · ${library}`;
+        } else {
+          epub.textContent = result.status === 'ambiguous' ? 'Multiple equally close EPUB matches' : 'No matching EPUB found';
+        }
+      } catch {
+        if (!request.signal.aborted) epub.textContent = 'Audiobookshelf EPUB search unavailable';
+      }
+    }
   } catch (error) {
-    if (state.abs.selectToken !== token) return;
+    if (request.signal.aborted) return;
     el.absItemDetail.textContent = error.message;
   }
 }

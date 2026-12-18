@@ -177,6 +177,15 @@ func (c *Client) Item(ctx context.Context, itemID string) (*LibraryItem, error) 
 	return &result, nil
 }
 
+// Cover opens a resized cover response. The caller must close the body.
+func (c *Client) Cover(ctx context.Context, itemID string) (io.ReadCloser, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/api/items/"+url.PathEscape(itemID)+"/cover?width=256", nil)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
 // DownloadFile opens a streaming response for an item file. The caller must
 // close the returned body. The returned size is the response Content-Length,
 // or -1 when the server does not provide one.

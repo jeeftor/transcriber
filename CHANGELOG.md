@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- Selecting a book in Audiobookshelf shows its cover when available.
+- Selecting an audiobook searches the other visible book libraries for a matching EPUB and shows the result without waiting for a coverage scan.
+
 ## 0.13.3
 
 - Mobile-first responsive pass: inventory rows reflow into compact card grids on phones (checkbox + clamped title + coverage/duration badges + pair action, no horizontal scrolling), batch action buttons no longer blow out the layout width (a `width:100%` primary button inside a flex row was silently forcing a 526px minimum page width — the root cause of horizontal overflow everywhere on small screens), grid tracks can shrink below content width, fingertip-sized inputs/buttons with 16px fields to prevent iOS focus zoom, modals and toasts go near-fullwidth, stats grid collapses to two columns.
