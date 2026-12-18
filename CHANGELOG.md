@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0
+
+- Add a bounded durable job activity timeline showing queueing, input preparation/download, backend submission/response, artifact writing, and terminal outcomes.
+- Improve job detail progress messaging with backend/file context, elapsed runtime, and completion summaries.
+- Add initial Transcriber product branding, including an SVG favicon/application icon, header mark, theme metadata, and web manifest.
+
 ## 0.2.0
 
 - Initial public release as Transcriber.
