@@ -15,6 +15,7 @@ transcription:
   chunk_target_duration: 20m
   chunk_min_file_duration: 45m
   ffmpeg_path: ""
+  chunk_concurrency: 0
 
 audiobookshelf:
   server: ""

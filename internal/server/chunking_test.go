@@ -241,3 +241,133 @@ func TestChunkingDegradesWithoutFFmpeg(t *testing.T) {
 		t.Fatal("shouldChunk true with nil tools")
 	}
 }
+
+// TestParallelChunksAcrossBackends proves chunks transcribe concurrently when
+// concurrency allows, distribute across the backend pool, and still merge in
+// nominal plan order regardless of completion order.
+func TestParallelChunksAcrossBackends(t *testing.T) {
+	tools := findChunkingTools(t)
+
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	var totalRequests atomic.Int32
+	makeBackend := func(delay time.Duration) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/audio/transcriptions" {
+				http.NotFound(w, r)
+				return
+			}
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			file, header, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_ = file.Close()
+			current := inFlight.Add(1)
+			for {
+				peak := maxInFlight.Load()
+				if current <= peak || maxInFlight.CompareAndSwap(peak, current) {
+					break
+				}
+			}
+			totalRequests.Add(1)
+			time.Sleep(delay)
+			inFlight.Add(-1)
+			response := map[string]any{
+				"model": "fixture-model", "duration": 20,
+				"text":     header.Filename + " text",
+				"segments": []map[string]any{{"id": 0, "start": 1, "end": 5, "text": " words"}},
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(response)
+		}))
+	}
+	backendA := makeBackend(300 * time.Millisecond)
+	defer backendA.Close()
+	backendB := makeBackend(300 * time.Millisecond)
+	defer backendB.Close()
+
+	backends, err := NewBackends([]string{backendA.URL, backendB.URL}, "fixture-model", "")
+	if err != nil {
+		t.Fatalf("NewBackends: %v", err)
+	}
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	manager := NewManager(store, backends, 1, 5*time.Minute, false)
+	manager.SetChunking(ChunkingConfig{
+		Enabled: true, Target: 20 * time.Second, MinFileLength: 30 * time.Second,
+		Tools: tools, Concurrency: 2,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	manager.Start(ctx)
+	defer func() { cancel(); manager.Wait() }()
+
+	jobID, jobDir, err := manager.AllocateJob()
+	if err != nil {
+		t.Fatalf("AllocateJob: %v", err)
+	}
+	// 80 seconds → 4+ chunks at 20s target.
+	audioPath := generateLongAudio(t, tools, jobDir, 80)
+	stat, err := os.Stat(audioPath)
+	if err != nil {
+		t.Fatalf("stat audio: %v", err)
+	}
+	job := &Job{
+		ID: jobID, Name: "parallel book", Model: "fixture-model", Status: StatusQueued,
+		CreatedAt: time.Now(),
+		Files:     []AudioFile{{Name: "long.wav", Path: audioPath, Size: stat.Size(), Status: StatusQueued}},
+	}
+	if err := manager.Submit(job); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	waitForJobStatus(t, store, jobID, StatusComplete)
+
+	completeJob, err := store.Get(jobID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	chunks := completeJob.Files[0].ChunkCount
+	if chunks < 3 {
+		t.Fatalf("chunk count = %d, want at least 3 for meaningful parallelism", chunks)
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("max concurrent backend requests = %d, want at least 2 (parallelism did not happen)", maxInFlight.Load())
+	}
+	if int(totalRequests.Load()) != chunks {
+		t.Fatalf("backend requests = %d, want one per chunk (%d)", totalRequests.Load(), chunks)
+	}
+	// Merged segments are still in ascending nominal order.
+	merged := readArtifact(t, jobDir, "transcript.json")
+	var transcript struct {
+		Segments []struct {
+			Start float64 `json:"start"`
+		} `json:"segments"`
+	}
+	if err := json.Unmarshal([]byte(merged), &transcript); err != nil {
+		t.Fatalf("decode merged transcript: %v", err)
+	}
+	if len(transcript.Segments) != chunks {
+		t.Fatalf("merged segments = %d, want %d", len(transcript.Segments), chunks)
+	}
+	for i := 1; i < len(transcript.Segments); i++ {
+		if transcript.Segments[i].Start < transcript.Segments[i-1].Start {
+			t.Fatalf("merged segment order broken at %d: %v after %v", i, transcript.Segments[i].Start, transcript.Segments[i-1].Start)
+		}
+	}
+	// Events should mention parallel workers.
+	found := false
+	for _, event := range completeJob.Events {
+		if event.Stage == "chunk-parallel" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected chunk-parallel activity event")
+	}
+}

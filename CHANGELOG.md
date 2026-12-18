@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Parallel chunk transcription: chunks within a long file now transcribe concurrently across the backend pool instead of strictly serially. Concurrency defaults to the number of configured backends and is tunable with `transcription.chunk_concurrency` / `CHUNK_CONCURRENCY`. On multi-backend deployments a long book's wall time drops roughly proportionally; single-backend behavior is unchanged.
+- Chunk artifacts persist as they finish regardless of completion order; merge ordering is unaffected because rebasing uses nominal plan offsets. First failure cancels remaining chunks and completed artifacts still feed resume.
+
 ## 0.4.0
 
 - Add server-side library inventory: scans Audiobookshelf book libraries into SQLite with coverage classification (complete/partial/missing/unsupported), audio fingerprints, backoff state, and per-item exclusion.

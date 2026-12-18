@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -21,6 +23,9 @@ type ChunkingConfig struct {
 	Target        time.Duration
 	MinFileLength time.Duration
 	Tools         *media.Tools
+	// Concurrency caps parallel chunk transcription within one file. Zero
+	// means auto: one worker per configured backend.
+	Concurrency int
 }
 
 // SetChunking configures long-file chunking behavior. It is a setter rather
@@ -193,65 +198,136 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 	// container; see media.ExtractChunk for the rationale.
 	ext := ".wav"
 
-	parts := make([]transcribe.ChunkPart, 0, len(plan.Chunks))
-	completed := reused
-	for i, planned := range plan.Chunks {
-		state := &manifest.Chunks[i]
-		var raw []byte
-		if state.Complete {
-			data, readErr := os.ReadFile(chunkArtifactPath(jobDir, fileIndex, planned.Index))
-			if readErr != nil {
-				return transcribe.Transcript{}, nil, fmt.Errorf("read completed chunk artifact: %w", readErr)
-			}
-			raw = data
-		} else {
-			select {
-			case <-ctx.Done():
-				return transcribe.Transcript{}, nil, ctx.Err()
-			default:
-			}
-
-			chunkFile := filepath.Join(chunksDir, fmt.Sprintf("%03d-c%02d%s", fileIndex+1, planned.Index, ext))
-			_ = m.store.Update(id, func(j *Job) {
-				j.Message = fmt.Sprintf("extracting chunk %d of %d (%s) for file %d: %s",
-					planned.Index, len(plan.Chunks), formatSeconds(planned.Duration()), fileIndex+1, audioFile.Name)
-			})
-			if err := tools.ExtractChunk(ctx, audioFile.Path, chunkFile, planned.Start, planned.End); err != nil {
-				return transcribe.Transcript{}, nil, fmt.Errorf("extract chunk %d: %w", planned.Index, err)
-			}
-
-			chunkStarted := time.Now()
-			_ = m.store.Update(id, func(j *Job) {
-				j.Message = fmt.Sprintf("transcribing chunk %d of %d on %s for file %d of %d: %s",
-					planned.Index, len(plan.Chunks), backend.Name, fileIndex+1, len(j.Files), audioFile.Name)
-			})
-			part, rawPart, transcribeErr := backend.Client.TranscribeFile(ctx, chunkFile, safeFilename(audioFile.Name)+fmt.Sprintf(".c%02d", planned.Index)+ext, job.Model)
-			// Extraction artifacts are intermediates; the durable artifact is
-			// the backend response JSON. Delete even on failure.
-			_ = os.Remove(chunkFile)
-			if transcribeErr != nil {
-				return transcribe.Transcript{}, nil, fmt.Errorf("transcribe chunk %d of %d: %w", planned.Index, len(plan.Chunks), transcribeErr)
-			}
-
-			raw = rawPart
-			state.Complete = true
-			state.Segments = len(part.Segments)
-			completed++
-			if err := writeFileAtomic(chunkArtifactPath(jobDir, fileIndex, planned.Index), raw, 0o644); err != nil {
-				return transcribe.Transcript{}, nil, fmt.Errorf("write chunk %d artifact: %w", planned.Index, err)
-			}
-			if err := writeChunkManifest(manifestPath, manifest); err != nil {
-				return transcribe.Transcript{}, nil, fmt.Errorf("update chunk manifest: %w", err)
-			}
-			elapsed := time.Since(chunkStarted).Round(time.Second)
-			_ = m.store.Update(id, func(j *Job) {
-				j.Files[fileIndex].CompletedChunks = completed
-				j.Message = fmt.Sprintf("finished chunk %d of %d for file %d of %d", planned.Index, len(plan.Chunks), fileIndex+1, len(j.Files))
-				appendJobEvent(j, "chunk", fmt.Sprintf("chunk %d/%d complete: %d segments covering %s in %s",
-					planned.Index, len(plan.Chunks), len(part.Segments), formatSeconds(part.Duration), elapsed), fileIndex+1, audioFile.Name)
-			})
+	// Parallel chunk transcription. Chunks are independent by construction —
+	// each rebases by its nominal offset, so ordering never affects the merge.
+	// A small worker pool (default: number of backends) pulls pending chunks,
+	// extracts just-in-time, transcribes, and persists artifacts as they
+	// finish. The first failure cancels the rest; completed artifacts survive
+	// for resume either way.
+	concurrency := m.chunking.Concurrency
+	if concurrency < 1 {
+		concurrency = len(m.backends)
+		if concurrency < 1 {
+			concurrency = 1
 		}
+	}
+	pending := make([]int, 0, len(plan.Chunks))
+	for i := range plan.Chunks {
+		if !manifest.Chunks[i].Complete {
+			pending = append(pending, i)
+		}
+	}
+	completed := reused
+	if len(pending) > 0 {
+		if concurrency > len(pending) {
+			concurrency = len(pending)
+		}
+		if concurrency > 1 {
+			m.addJobEvent(id, "chunk-parallel", fmt.Sprintf("transcribing %d chunks with %d parallel worker(s)", len(pending), concurrency), fileIndex+1, audioFile.Name)
+		}
+		workCtx, cancelWork := context.WithCancel(ctx)
+		defer cancelWork()
+		nextIndex := atomic.Int64{}
+		var completedMu sync.Mutex
+		var manifestMu sync.Mutex
+		errCh := make(chan error, concurrency)
+		var wg sync.WaitGroup
+		for worker := 0; worker < concurrency; worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					position := int(nextIndex.Add(1) - 1)
+					if position >= len(pending) {
+						return
+					}
+					i := pending[position]
+					planned := plan.Chunks[i]
+					state := &manifest.Chunks[i]
+					if workCtx.Err() != nil {
+						return
+					}
+					chunkBackend := backend
+					if len(m.backends) > 0 {
+						chunkBackend = m.backends[int(m.nextBackend.Add(1)-1)%len(m.backends)]
+					}
 
+					chunkFile := filepath.Join(chunksDir, fmt.Sprintf("%03d-c%02d%s", fileIndex+1, planned.Index, ext))
+					if err := tools.ExtractChunk(workCtx, audioFile.Path, chunkFile, planned.Start, planned.End); err != nil {
+						if workCtx.Err() == nil {
+							cancelWork()
+							errCh <- fmt.Errorf("extract chunk %d: %w", planned.Index, err)
+						}
+						return
+					}
+
+					chunkStarted := time.Now()
+					part, rawPart, transcribeErr := chunkBackend.Client.TranscribeFile(workCtx, chunkFile, safeFilename(audioFile.Name)+fmt.Sprintf(".c%02d", planned.Index)+ext, job.Model)
+					// Extraction artifacts are intermediates; the durable artifact is
+					// the backend response JSON. Delete even on failure.
+					_ = os.Remove(chunkFile)
+					if transcribeErr != nil {
+						if workCtx.Err() == nil {
+							cancelWork()
+							errCh <- fmt.Errorf("transcribe chunk %d of %d: %w", planned.Index, len(plan.Chunks), transcribeErr)
+						}
+						return
+					}
+
+					if err := writeFileAtomic(chunkArtifactPath(jobDir, fileIndex, planned.Index), rawPart, 0o644); err != nil {
+						if workCtx.Err() == nil {
+							cancelWork()
+							errCh <- fmt.Errorf("write chunk %d artifact: %w", planned.Index, err)
+						}
+						return
+					}
+					manifestMu.Lock()
+					state.Complete = true
+					state.Segments = len(part.Segments)
+					manifestErr := writeChunkManifest(manifestPath, manifest)
+					manifestMu.Unlock()
+					if manifestErr != nil && workCtx.Err() == nil {
+						cancelWork()
+						errCh <- fmt.Errorf("update chunk manifest: %w", manifestErr)
+						return
+					}
+					completedMu.Lock()
+					completed++
+					completedCount := completed
+					completedMu.Unlock()
+					elapsed := time.Since(chunkStarted).Round(time.Second)
+					_ = m.store.Update(id, func(j *Job) {
+						j.Files[fileIndex].CompletedChunks = completedCount
+						j.Message = fmt.Sprintf("finished chunk %d of %d for file %d of %d", planned.Index, len(plan.Chunks), fileIndex+1, len(j.Files))
+						appendJobEvent(j, "chunk", fmt.Sprintf("chunk %d/%d complete on %s: %d segments covering %s in %s",
+							planned.Index, len(plan.Chunks), chunkBackend.Name, len(part.Segments), formatSeconds(part.Duration), elapsed), fileIndex+1, audioFile.Name)
+					})
+				}
+			}()
+		}
+		wg.Wait()
+		select {
+		case err := <-errCh:
+			return transcribe.Transcript{}, nil, err
+		default:
+		}
+		if ctx.Err() != nil {
+			return transcribe.Transcript{}, nil, ctx.Err()
+		}
+	}
+
+	// All chunks are durable now; decode and merge in plan order. Reading the
+	// artifacts back (rather than caching bytes in memory) keeps the merge
+	// path identical whether chunks were reused or freshly transcribed.
+	parts := make([]transcribe.ChunkPart, 0, len(plan.Chunks))
+	for i, planned := range plan.Chunks {
+		if !manifest.Chunks[i].Complete {
+			return transcribe.Transcript{}, nil, fmt.Errorf("chunk %d incomplete after transcription pass", planned.Index)
+		}
+		raw, readErr := os.ReadFile(chunkArtifactPath(jobDir, fileIndex, planned.Index))
+		if readErr != nil {
+			return transcribe.Transcript{}, nil, fmt.Errorf("read completed chunk artifact: %w", readErr)
+		}
 		var chunkTranscript transcribe.Transcript
 		if err := json.Unmarshal(raw, &chunkTranscript); err != nil {
 			return transcribe.Transcript{}, nil, fmt.Errorf("decode chunk %d transcript: %w", planned.Index, err)

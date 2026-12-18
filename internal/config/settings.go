@@ -70,6 +70,7 @@ type TranscriptionFileConfig struct {
 	ChunkTargetDuration  string   `yaml:"chunk_target_duration" json:"chunk_target_duration"`
 	ChunkMinFileDuration string   `yaml:"chunk_min_file_duration" json:"chunk_min_file_duration"`
 	FFmpegPath           string   `yaml:"ffmpeg_path" json:"ffmpeg_path"`
+	ChunkConcurrency     int      `yaml:"chunk_concurrency" json:"chunk_concurrency"`
 }
 
 type AudiobookshelfFileConfig struct {
@@ -119,6 +120,7 @@ var fieldDefs = []fieldDef{
 	{Path: "transcription.chunk_target_duration", Section: "Long-file chunking", Label: "Target chunk duration", Type: "duration", Env: []string{"CHUNK_TARGET_DURATION"}, Help: "Nominal length of each chunk, for example 20m. Silence midpoints shift actual boundaries slightly."},
 	{Path: "transcription.chunk_min_file_duration", Section: "Long-file chunking", Label: "Minimum chunked file duration", Type: "duration", Env: []string{"CHUNK_MIN_FILE_DURATION"}, Help: "Files shorter than this transcribe whole. Example: 45m."},
 	{Path: "transcription.ffmpeg_path", Section: "Long-file chunking", Label: "ffmpeg path", Type: "string", Env: []string{"FFMPEG_PATH"}, Help: "Optional explicit ffmpeg binary path. Empty uses PATH lookup. Chunking silently degrades to whole-file transcription when ffmpeg is unavailable."},
+	{Path: "transcription.chunk_concurrency", Section: "Long-file chunking", Label: "Parallel chunk workers", Type: "int", Env: []string{"CHUNK_CONCURRENCY"}, Help: "Parallel chunk transcription within one file. Zero means auto: one worker per configured backend. Raise only if backends tolerate parallel decode."},
 	{Path: "automation.enabled", Section: "Nightly automation", Label: "Automation enabled", Type: "bool", Env: []string{"AUTOMATION_ENABLED"}, Help: "Opt-in conservative automation: periodically scan library coverage and transcribe missing books, shortest first. Requires Audiobookshelf configuration."},
 	{Path: "automation.scan_interval", Section: "Nightly automation", Label: "Scan interval", Type: "duration", Env: []string{"AUTOMATION_SCAN_INTERVAL"}, Help: "How often library coverage is rescanned, for example 24h."},
 	{Path: "automation.max_concurrent_jobs", Section: "Nightly automation", Label: "Max concurrent automated jobs", Type: "int", Env: []string{"AUTOMATION_MAX_JOBS"}, Help: "How many automation-created transcription jobs may run at once. Keep at 1 for a single Whisper backend."},
@@ -433,6 +435,9 @@ func validateFileConfig(cfg *FileConfig) error {
 	}
 	if minimum, err := time.ParseDuration(transcription.ChunkMinFileDuration); err != nil || minimum <= 0 {
 		problems = errors.Join(problems, errors.New("transcription.chunk_min_file_duration must be a positive Go duration"))
+	}
+	if transcription.ChunkConcurrency < 0 {
+		problems = errors.Join(problems, errors.New("transcription.chunk_concurrency must be zero or positive"))
 	}
 	automation := cfg.Automation
 	if scan, err := time.ParseDuration(automation.ScanInterval); err != nil || scan < time.Minute {

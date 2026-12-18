@@ -114,7 +114,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("parse chunk minimum file duration: %v", err)
 	}
-	chunking := server.ChunkingConfig{Enabled: cfg.Transcription.ChunkingEnabled, Target: chunkTarget, MinFileLength: chunkMin}
+	chunking := server.ChunkingConfig{Enabled: cfg.Transcription.ChunkingEnabled, Target: chunkTarget, MinFileLength: chunkMin, Concurrency: cfg.Transcription.ChunkConcurrency}
 	if cfg.Transcription.ChunkingEnabled {
 		tools, err := media.FindTools(cfg.Transcription.FFmpegPath)
 		if err != nil {
