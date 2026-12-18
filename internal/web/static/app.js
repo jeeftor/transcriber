@@ -208,6 +208,27 @@ async function checkHealth() {
     el.health.className = 'health bad';
     el.health.title = error.message;
   }
+  // Backend pool detail: capacity, health, throughput. Failure here must
+  // never mask the primary health signal above.
+  try {
+    const data = await api('/api/backends');
+    const backends = data.backends || [];
+    if (!backends.length) return;
+    const parts = backends.map((backend) => {
+      const state = backend.healthy ? 'healthy' : 'UNHEALTHY';
+      const load = `${backend.inflight}/${backend.max_inflight}`;
+      const hours = backend.audio_hours_processed > 0 ? ` · ${backend.audio_hours_processed.toFixed(1)}h audio` : '';
+      const failures = backend.failures > 0 ? ` · ${backend.failures} failures` : '';
+      return `${backend.name}: ${state} · slots ${load}${hours}${failures}`;
+    });
+    el.health.title = parts.join('\n');
+    const unhealthy = backends.filter((backend) => !backend.healthy);
+    if (unhealthy.length > 0 && el.health.className === 'health ok') {
+      el.health.textContent = `Lemonade online · ${unhealthy.length}/${backends.length} backend(s) unhealthy`;
+    }
+  } catch {
+    // Older server without the pool endpoint; primary health still stands.
+  }
 }
 
 async function refreshJobs() {

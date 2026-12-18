@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- Backend pool status surfaced in the UI header: health tooltip shows per-backend health, slot occupancy, audio hours processed, and failure counts; the header warns when any probed backend is unhealthy.
+
 ## 0.11.0
 
 - Capacity/health-aware backend scheduling replaces round robin: least-loaded slot assignment with per-backend concurrency caps (`transcription.backend_max_concurrent`, default 1), blocking acquisition while all slots are busy, and graceful degradation to unhealthy backends rather than queue starvation. Directly addresses the zombie-backend failure mode where a wedged whisper process silently absorbed requests for hours.
