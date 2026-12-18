@@ -907,9 +907,12 @@ function observeInventorySentinel() {
   const sentinel = document.getElementById('inventorySentinel');
   if (!sentinel) return;
   if (!inventoryObserver) {
+    // Root is the viewport: correct both for the desktop internal-scroll
+    // wrap and for mobile, where the wrap is non-scrolling and the page
+    // itself scrolls.
     inventoryObserver = new IntersectionObserver((entries) => {
       if (entries.some(entry => entry.isIntersecting)) appendInventoryBatch();
-    }, { root: document.querySelector('.inventory-table-wrap'), rootMargin: '300px' });
+    }, { root: null, rootMargin: '600px' });
   }
   inventoryObserver.disconnect();
   inventoryObserver.observe(sentinel);

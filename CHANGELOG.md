@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.3
+
+- Mobile-first responsive pass: inventory rows reflow into compact card grids on phones (checkbox + clamped title + coverage/duration badges + pair action, no horizontal scrolling), batch action buttons no longer blow out the layout width (a `width:100%` primary button inside a flex row was silently forcing a 526px minimum page width — the root cause of horizontal overflow everywhere on small screens), grid tracks can shrink below content width, fingertip-sized inputs/buttons with 16px fields to prevent iOS focus zoom, modals and toasts go near-fullwidth, stats grid collapses to two columns.
+- Cleaned up a copy-pasted duplicate of the workflow-nav styles inside the tablet media query.
+- Infinite-scroll sentinel now observes viewport intersection, correct for both the desktop internal-scroll table wrap and mobile page scrolling.
+
 ## 0.13.2
 
 - Coverage browser rendering overhaul: batched infinite-scroll rows (120 at a time via IntersectionObserver) with string-built markup and delegated event handling replace eager per-node DOM construction. A full-library refresh drops from ~220ms of blocking layout to under 5ms, and the initial DOM shrinks from ~16,000 to ~1,700 nodes. Search input is debounced.
