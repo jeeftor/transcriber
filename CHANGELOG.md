@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- Formatting fix for the v0.12.0 release pipeline (no behavior change).
+
 ## 0.11.1
 
 - Backend pool status surfaced in the UI header: health tooltip shows per-backend health, slot occupancy, audio hours processed, and failure counts; the header warns when any probed backend is unhealthy.

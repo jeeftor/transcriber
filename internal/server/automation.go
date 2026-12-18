@@ -66,7 +66,6 @@ func (s *Scheduler) tick(ctx context.Context) {
 	s.enqueueCandidates(ctx, store)
 }
 
-
 // automationFingerprintForItem reads the current inventory fingerprint for
 // success marking. A missing row yields an empty fingerprint, which never
 // matches a real fingerprint — the item simply stays eligible, same as before
