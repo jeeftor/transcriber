@@ -57,12 +57,21 @@ func TestDetectSilences(t *testing.T) {
 	path := generateToneFile(t, tools)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	silences, err := tools.DetectSilences(ctx, path, 0, 8)
+	var lastPosition float64
+	silences, err := tools.DetectSilences(ctx, path, 0, 8, func(seconds float64) {
+		if seconds <= lastPosition || seconds > 8 {
+			t.Errorf("scan progress went from %.3f to %.3f seconds", lastPosition, seconds)
+		}
+		lastPosition = seconds
+	})
 	if err != nil {
 		t.Fatalf("DetectSilences: %v", err)
 	}
 	if len(silences) < 2 {
 		t.Fatalf("silence count = %d, want at least 2: %+v", len(silences), silences)
+	}
+	if lastPosition < 7.8 {
+		t.Errorf("last scan position = %.3f, want near the end of the file", lastPosition)
 	}
 	// First silence should sit near 2..3 seconds in the source.
 	first := silences[0]
@@ -74,7 +83,7 @@ func TestDetectSilences(t *testing.T) {
 	}
 	// Windowed scan: scanning only 4..8 must find the second silence near 5..6,
 	// reported in absolute source-file coordinates.
-	windowed, err := tools.DetectSilences(ctx, path, 4, 8)
+	windowed, err := tools.DetectSilences(ctx, path, 4, 8, nil)
 	if err != nil {
 		t.Fatalf("DetectSilences windowed: %v", err)
 	}

@@ -89,6 +89,7 @@ func (m *Manager) Start(ctx context.Context) {
 				appendJobEvent(j, "queued", "requeued after server restart", 0, "")
 				j.Error = ""
 				j.StartedAt = nil
+				j.SilenceScan = nil
 				for i := range j.Files {
 					j.Files[i].Status = StatusQueued
 				}
@@ -245,6 +246,7 @@ func (m *Manager) Retry(id string) error {
 		appendJobEvent(j, "queued", "job retried", 0, "")
 		j.Error = ""
 		j.StartedAt = nil
+		j.SilenceScan = nil
 		j.CompletedAt = nil
 		j.AutomationProcessed = false
 		j.AutomationPublish = ""
@@ -675,6 +677,7 @@ func (m *Manager) interrupted(ctx context.Context, id string) {
 		_ = m.store.Update(id, func(j *Job) {
 			if j.Status != StatusCanceled {
 				j.Status = StatusQueued
+				j.SilenceScan = nil
 				j.Message = "interrupted by shutdown; will resume on restart"
 				appendJobEvent(j, "interrupted", "interrupted by server shutdown; will resume on restart", 0, "")
 				for i := range j.Files {
@@ -696,6 +699,7 @@ func (m *Manager) markCanceled(id string) {
 			return
 		}
 		j.Status = StatusCanceled
+		j.SilenceScan = nil
 		j.Error = ""
 		j.Message = "transcription canceled"
 		appendJobEvent(j, "canceled", "transcription canceled", 0, "")
@@ -715,6 +719,7 @@ func (m *Manager) failJob(id, message string) {
 			return
 		}
 		j.Status = StatusFailed
+		j.SilenceScan = nil
 		j.Error = message
 		j.Message = "transcription failed"
 		appendJobEvent(j, "failed", message, 0, "")

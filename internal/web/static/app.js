@@ -280,7 +280,7 @@ function detailFingerprint(job) {
 function activityMetaText(job) {
   if (job.status === 'running' && job.started_at) {
     const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000));
-    const eta = estimateETA(job);
+    const eta = job.silence_scan ? null : estimateETA(job);
     return eta
       ? `running for ${formatDuration(seconds)} · ~${eta.percent}% · ETA ${formatDuration(Math.round(eta.remaining))}`
       : `running for ${formatDuration(seconds)}`;
@@ -293,10 +293,20 @@ function activityMetaText(job) {
 }
 
 function updateDetailProgressBar(job) {
-  const fraction = job.status === 'running' ? jobProgressFraction(job) : null;
+  const scan = job.status === 'running' ? job.silence_scan : null;
+  const fraction = job.status === 'running' ? (scan ? scanProgressFraction(scan) : jobProgressFraction(job)) : null;
+  const file = scan && job.files?.length > 1 ? ` · file ${scan.file_index} of ${job.files.length}` : '';
+  const scanned = scan?.position_seconds >= 1 ? formatDuration(Math.floor(scan.position_seconds)) : '0s';
+  el.detailProgress.textContent = scan
+    ? `Scanning for silence boundaries${file} · ${scanned} of ${formatDuration(scan.duration_seconds)} (${Math.floor(fraction * 100)}%)`
+    : job.message || '';
   el.detailProgressBar.classList.toggle('hidden', fraction == null);
+  el.detailProgressBar.classList.toggle('scanning', Boolean(scan));
   if (fraction != null) {
-    el.detailProgressFill.style.width = `${Math.round(fraction * 100)}%`;
+    const percent = Math.floor(fraction * 100);
+    el.detailProgressBar.setAttribute('aria-label', scan ? 'Silence scan progress' : 'Transcription progress');
+    el.detailProgressBar.setAttribute('aria-valuenow', percent);
+    el.detailProgressFill.style.width = `${percent}%`;
   }
 }
 
@@ -1255,16 +1265,17 @@ function renderJobs() {
   }
   el.jobsList.className = 'jobs-list';
   el.jobsList.innerHTML = state.jobs.map(job => {
-    const fraction = job.status === 'running' ? jobProgressFraction(job) : null;
-    const percent = fraction != null ? Math.round(fraction * 100) : null;
+    const scan = job.status === 'running' ? job.silence_scan : null;
+    const fraction = job.status === 'running' ? (scan ? scanProgressFraction(scan) : jobProgressFraction(job)) : null;
+    const percent = fraction != null ? Math.floor(fraction * 100) : null;
     const bar = percent != null
-      ? `<span class="job-progress"><span class="job-progress-fill" style="width:${percent}%"></span></span>`
+      ? `<span class="job-progress${scan ? ' scanning' : ''}"><span class="job-progress-fill" style="width:${percent}%"></span></span>`
       : '';
     const pct = percent != null ? ` <span class="job-percent">${percent}%</span>` : '';
     return `
     <button class="job-item ${job.id === state.selectedId ? 'selected' : ''}" data-id="${escapeHtml(job.id)}">
       <span class="job-title">${escapeHtml(job.name)}</span>
-      <span class="job-meta"><span>${escapeHtml(job.status)}${pct}</span><span>${job.completed_files || 0}/${job.files?.length || 0} files</span></span>
+      <span class="job-meta"><span>${scan ? 'Silence scan' : escapeHtml(job.status)}${pct}</span><span>${job.completed_files || 0}/${job.files?.length || 0} files</span></span>
       ${bar}
     </button>`;
   }).join('');
@@ -1287,6 +1298,10 @@ function renderJobs() {
   }
 }
 
+function scanProgressFraction(scan) {
+  return Math.min(1, Math.max(0, scan.position_seconds / scan.duration_seconds));
+}
+
 function jobProgressFraction(job) {
   let done = 0;
   let total = 0;
@@ -1299,8 +1314,6 @@ function jobProgressFraction(job) {
     } else if (file.status === 'running') {
       if (file.chunk_count) {
         done += weight * Math.min(1, (file.completed_chunks || 0) / file.chunk_count);
-      } else {
-        done += weight * 0.5;
       }
     }
   }
@@ -1346,7 +1359,6 @@ async function renderDetail(job) {
   el.detailSubtitle.textContent = `created ${formatDate(job.created_at)} · ${job.id}`;
   el.detailStatus.textContent = job.status;
   el.detailStatus.className = `status ${job.status}`;
-  el.detailProgress.textContent = job.message || '';
   updateDetailProgressBar(job);
   el.cancelJob.classList.toggle('hidden', job.status !== 'queued' && job.status !== 'running');
   el.retryJob.classList.toggle('hidden', job.status === 'queued' || job.status === 'running');

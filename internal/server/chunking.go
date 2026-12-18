@@ -101,6 +101,7 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 	tools := m.chunking.Tools
 	_ = m.store.Update(id, func(j *Job) {
 		j.Message = fmt.Sprintf("scanning %s for silence boundaries: %s", formatSeconds(duration), audioFile.Name)
+		j.SilenceScan = &SilenceScan{FileIndex: fileIndex + 1, Duration: duration}
 		appendJobEvent(j, "chunk-scan", fmt.Sprintf("scanning %s of audio for silence boundaries", formatSeconds(duration)), fileIndex+1, audioFile.Name)
 	})
 	scanStarted := time.Now()
@@ -110,7 +111,18 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 	// later they land; a single sequential decode pass over the whole file is
 	// dramatically cheaper (a 26-hour book scans in about a minute). The
 	// planner's per-window detector then just filters the cached intervals.
-	fullSilences, err := tools.DetectSilences(ctx, audioFile.Path, 0, duration)
+	var lastReport time.Time
+	fullSilences, err := tools.DetectSilences(ctx, audioFile.Path, 0, duration, func(position float64) {
+		if time.Since(lastReport) < time.Second && position < duration {
+			return
+		}
+		lastReport = time.Now()
+		_ = m.store.Update(id, func(j *Job) {
+			if j.Status == StatusRunning {
+				j.SilenceScan = &SilenceScan{FileIndex: fileIndex + 1, Position: position, Duration: duration}
+			}
+		})
+	})
 	if err != nil {
 		return transcribe.Transcript{}, nil, fmt.Errorf("scan silence: %w", err)
 	}
@@ -141,6 +153,7 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 	}
 	_ = m.store.Update(id, func(j *Job) {
 		j.Message = planMessage
+		j.SilenceScan = nil
 		j.Files[fileIndex].ChunkCount = len(plan.Chunks)
 		appendJobEvent(j, "chunk-plan", planMessage, fileIndex+1, audioFile.Name)
 	})

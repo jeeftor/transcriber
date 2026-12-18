@@ -803,6 +803,9 @@ button.pair-button {
   border-radius: 3px;
   transition: width 1.2s linear;
 }
+.job-progress.scanning .job-progress-fill, .progress-bar.scanning span {
+  background: #52bcae;
+}
 .job-item .job-meta .job-percent { color: #8ab4e0; }
 
 /* Toasts */

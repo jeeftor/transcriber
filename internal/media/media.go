@@ -3,6 +3,8 @@
 package media
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,18 +84,20 @@ var (
 // DetectSilences scans the half-open window [start,end) of path for silence
 // intervals at or below noise floor -45 dB lasting at least 0.5 seconds.
 // Returned timestamps are absolute positions in the source file. A silence
-// still open at the window's end is closed at the window end.
+// still open at the window's end is closed at the window end. If progress is
+// non-nil, it receives the decoded position in absolute source seconds.
 //
 // Note: input seeking in long MP3s requires decoding forward, so scanning a
 // small window deep into a long file costs nearly as much as scanning
 // everything before it. Callers processing long files should scan the whole
 // file once (start=0, end=duration) and filter the intervals in memory.
-func (t *Tools) DetectSilences(ctx context.Context, path string, start, end float64) ([]Silence, error) {
+func (t *Tools) DetectSilences(ctx context.Context, path string, start, end float64, progress func(float64)) ([]Silence, error) {
 	if end <= start {
 		return nil, fmt.Errorf("invalid silence scan window %.3f..%.3f", start, end)
 	}
 	args := []string{
 		"-v", "info",
+		"-nostats", "-progress", "pipe:1",
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-to", strconv.FormatFloat(end, 'f', 3, 64),
 		"-i", path,
@@ -101,16 +105,44 @@ func (t *Tools) DetectSilences(ctx context.Context, path string, start, end floa
 		"-f", "null", "-",
 	}
 	cmd := exec.CommandContext(ctx, t.FFMPEG, args...)
-	// ffmpeg writes silencedetect output to stderr and exits 0 when the null
-	// muxer succeeds; a nonzero exit with output is still parseable, but a
-	// total failure means the file could not be decoded at all.
-	out, err := cmd.CombinedOutput()
-	if err != nil && len(out) == 0 {
+	var diagnostics bytes.Buffer
+	cmd.Stderr = &diagnostics
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open ffmpeg progress: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start ffmpeg silencedetect: %w", err)
+	}
+	scanner := bufio.NewScanner(pipe)
+	position := start
+	for scanner.Scan() {
+		value, ok := strings.CutPrefix(scanner.Text(), "out_time_us=")
+		if !ok || progress == nil {
+			continue
+		}
+		micros, err := strconv.ParseInt(value, 10, 64)
+		if next := min(end, start+float64(micros)/1e6); err == nil && next > position {
+			position = next
+			progress(position)
+		}
+	}
+	if scanner.Err() != nil {
+		_ = pipe.Close()
+	}
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("ffmpeg silencedetect: %w", err)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read ffmpeg progress: %w", err)
 	}
 	var silences []Silence
 	var open *Silence
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(diagnostics.String(), "\n") {
 		if match := silenceStartRe.FindStringSubmatch(line); match != nil {
 			value, _ := strconv.ParseFloat(match[1], 64)
 			// Input seeking with -ss resets output timestamps to zero at the
