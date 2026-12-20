@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/transcribe"
 )
 
 type chapterFakeABS struct {
@@ -434,5 +435,66 @@ func TestChapterHygieneScanStaleness(t *testing.T) {
 	stale, _ = readStale(t, time.Hour)
 	if stale {
 		t.Fatal("fresh scan must not report scan_stale")
+	}
+}
+
+func TestChapterValidationUnavailableForUntimedTranscript(t *testing.T) {
+	fake := newChapterFakeABS(t)
+	api, store := setupChapterHygieneAPI(t, fake)
+
+	// A completed job whose transcript carries no timing data, the shape a
+	// timestamp-less backend produces.
+	job := &Job{ID: "job-untimed", Name: "Untimed Book", Status: StatusComplete, CreatedAt: time.Now(), ABS: &ABSJobSource{ItemID: "item-1"}}
+	if err := store.Add(job); err != nil {
+		t.Fatal(err)
+	}
+	jobDir := store.JobDir(job.ID)
+	if err := os.MkdirAll(jobDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	untimed, err := json.Marshal(transcribe.Transcript{Segments: []transcribe.Segment{{Start: 0, End: 0, Text: "chapter one"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jobDir, "transcript.json"), untimed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := http.Post(api.URL+"/api/abs/items/item-1/chapter-validation", "application/json", strings.NewReader(`{"source":"auto"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK || payload.Status != "unavailable" || payload.Error == "" {
+		t.Fatalf("validation response = %d %+v", response.StatusCode, payload)
+	}
+
+	var status, summary string
+	if err := store.DB().QueryRow(`SELECT validation_status, validation_summary FROM chapter_hygiene_items WHERE item_id='item-1'`).Scan(&status, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if status != "unavailable" || summary == "" {
+		t.Fatalf("persisted validation state = %q %q", status, summary)
+	}
+
+	// The detail probe explains the limit before the operator clicks validate.
+	detailResponse, err := http.Get(api.URL + "/api/abs/items/item-1/chapter-hygiene")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail ChapterHygieneDetail
+	if err := json.NewDecoder(detailResponse.Body).Decode(&detail); err != nil {
+		t.Fatal(err)
+	}
+	_ = detailResponse.Body.Close()
+	if detail.ValidationAvailable || detail.ValidationLimit == "" {
+		t.Fatalf("detail probe = available:%v limit:%q", detail.ValidationAvailable, detail.ValidationLimit)
 	}
 }

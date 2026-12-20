@@ -1749,6 +1749,7 @@ function validationMeta(item) {
     case 'insufficient_evidence': return ['muted', 'weak evidence'];
     case 'applied': return ['good', 'applied'];
     case 'partially_applied': return ['warn', 'partially applied'];
+    case 'unavailable': return ['bad', 'unavailable'];
     default: return item.complete_job_id ? ['muted', 'not run'] : ['muted', 'no transcript'];
   }
 }
@@ -1932,6 +1933,8 @@ function renderHygieneInspector() {
   const canLookup = Boolean(item.asin);
   const canApplyLookup = Boolean(lookup && detail.lookup_chapters && detail.lookup_chapters.length);
   const canValidate = Boolean(item.complete_job_id);
+  const canRunValidation = detail.validation_available !== false;
+  const validationLimit = canValidate ? (detail.validation_limit || '') : '';
   const correctionCount = validation ? (validation.correction_count || 0) : 0;
   const busy = state.hygiene.busy;
   let html = `
@@ -1955,7 +1958,8 @@ function renderHygieneInspector() {
       <label>validation baseline <select id="hygieneValidationSource">
         <option value="auto">automatic</option><option value="current">current ABS</option><option value="lookup">provider lookup</option>
       </select></label>
-      ${hygieneActionButton('validate', canValidate ? 'validate with transcript' : 'validate (needs transcript)', busy || !canValidate, true, 'Align spoken chapter headings in the newest completed transcript against chapter metadata')}
+      ${hygieneActionButton('validate', !canValidate ? 'validate (needs transcript)' : canRunValidation ? 'validate with transcript' : 'validate (transcript unusable)', busy || !canValidate || !canRunValidation, true, validationLimit || 'Align spoken chapter headings in the newest completed transcript against chapter metadata')}
+      ${validationLimit ? `<p class="hygiene-validation-limit">${escapeHtml(validationLimit)}</p>` : ''}
       ${hygieneActionButton('apply-validation', `apply corrections${correctionCount ? ` (${correctionCount})` : ''}`, busy || !correctionCount || detail.validation_stale, false, detail.validation_stale ? 'Validation is stale after chapter/lookup changes; rerun validation before applying' : 'Backup current chapters, then apply selected high-confidence timestamp corrections')}
     </div>
     <div id="hygieneActionStatus" class="upload-status"></div>`;
@@ -2114,7 +2118,7 @@ function hygieneActionResultMessage(action, result) {
   if (action === 'lookup') {
     return result.status === 'found' ? 'Provider chapters cached' : `Lookup finished: ${result.error || result.status}`;
   }
-  if (action === 'validate') return `Validation ${result.status}: ${result.validation?.summary || ''}`;
+  if (action === 'validate') return result.status === 'unavailable' ? `Validation unavailable: ${result.error || ''}` : `Validation ${result.status}: ${result.validation?.summary || ''}`;
   if (action === 'apply-validation') return `${result.applied || 0} chapter corrections applied`;
   if (action === 'apply-lookup') return result.status === 'unchanged' ? 'Provider chapters already match' : 'Provider chapters applied';
   if (action === 'restore-backup') return result.status === 'unchanged' ? 'Backup already matches current chapters' : 'Chapter backup restored';
@@ -2185,6 +2189,7 @@ async function batchHygiene(action) {
   let succeeded = 0;
   let unchanged = 0;
   const failed = [];
+  const unavailable = [];
   for (const [index, id] of work.entries()) {
     el.hygieneBatchStatus.textContent = `${config.verb} ${index + 1}/${work.length}: ${hygieneItemById(id)?.title || id}`;
     try {
@@ -2194,14 +2199,15 @@ async function batchHygiene(action) {
         body: JSON.stringify(config.body()),
       });
       if (result?.status === 'unchanged') unchanged++;
+      else if (result?.status === 'unavailable') unavailable.push(`${hygieneItemById(id)?.title || id}: ${result.error || 'transcript unusable'}`);
       else succeeded++;
     } catch (error) {
       failed.push(`${hygieneItemById(id)?.title || id}: ${error.message}`);
     }
   }
   state.hygiene.busy = false;
-  el.hygieneBatchStatus.textContent = `${succeeded}/${work.length} completed${unchanged ? ` · ${unchanged} already matched` : ''}${failed.length ? ` · ${failed.length} failed` : ''}${ineligible ? ` · ${ineligible} skipped` : ''}`;
-  if (failed.length) el.hygieneBatchStatus.title = failed.join('\n');
+  el.hygieneBatchStatus.textContent = `${succeeded}/${work.length} completed${unchanged ? ` · ${unchanged} already matched` : ''}${unavailable.length ? ` · ${unavailable.length} unavailable` : ''}${failed.length ? ` · ${failed.length} failed` : ''}${ineligible ? ` · ${ineligible} skipped` : ''}`;
+  if (failed.length || unavailable.length) el.hygieneBatchStatus.title = [...unavailable, ...failed].join('\n');
   toast(`${succeeded}/${work.length} chapter ${config.done} completed`, succeeded ? 'success' : 'error');
   renderHygieneBatchButtons();
   loadChapterHygiene();

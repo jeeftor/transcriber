@@ -412,6 +412,12 @@ type ChapterHygieneDetail struct {
 	ValidationStale  bool               `json:"validation_stale,omitempty"`
 	RecentBackupIDs  []string           `json:"recent_backup_ids,omitempty"`
 	DurationMismatch float64            `json:"lookup_duration_mismatch,omitempty"`
+	// ValidationProbe describes what validation could do with the newest
+	// completed transcript right now, so the inspector can explain limits
+	// before the operator clicks validate.
+	ValidationAvailable bool   `json:"validation_available"`
+	ValidationDegraded  bool   `json:"validation_degraded,omitempty"`
+	ValidationLimit     string `json:"validation_limit,omitempty"`
 }
 
 // GetChapterHygieneDetail loads one row plus JSON artifacts. The list API is

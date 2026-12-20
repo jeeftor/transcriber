@@ -75,9 +75,7 @@ func (s *Server) chapterHygieneDetail(w http.ResponseWriter, r *http.Request, it
 		writeError(w, http.StatusNotFound, err)
 		return nil, false
 	}
-	items := []ChapterHygieneItem{detail.Item}
-	s.annotateChapterHygiene(items)
-	detail.Item = items[0]
+	s.annotateChapterHygieneDetail(detail)
 	return detail, true
 }
 
@@ -88,6 +86,32 @@ func (s *Server) annotateChapterHygieneDetail(detail *ChapterHygieneDetail) {
 	items := []ChapterHygieneItem{detail.Item}
 	s.annotateChapterHygiene(items)
 	detail.Item = items[0]
+	s.probeValidationAvailability(detail)
+}
+
+// probeValidationAvailability inspects the newest completed transcript once so
+// the inspector can explain what validation can and cannot do before the
+// operator clicks. A missing transcript artifact is reported as a limit rather
+// than an error: the probe describes capability, not health.
+func (s *Server) probeValidationAvailability(detail *ChapterHygieneDetail) {
+	jobID := detail.Item.CompleteJobID
+	if jobID == "" {
+		detail.ValidationLimit = "no completed transcription — transcribe this book before validating its chapters"
+		return
+	}
+	transcript, err := loadValidationTranscript(s.manager.Store().JobDir(jobID))
+	if err != nil {
+		detail.ValidationLimit = "the newest transcript artifact is missing or unreadable"
+		return
+	}
+	usable, degraded, reason := validationTranscriptUsability(transcript)
+	detail.ValidationAvailable = usable
+	detail.ValidationDegraded = degraded
+	if !usable {
+		detail.ValidationLimit = reason
+	} else if degraded {
+		detail.ValidationLimit = "the newest transcript has no word-level timings — validation uses spoken headings only, pause evidence unavailable"
+	}
 }
 
 func (s *Server) handleGetChapterHygieneItem(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +385,30 @@ func (s *Server) handleValidateChapters(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, err)
 		return
 	}
+	// A completed job does not imply a usable transcript: backends without
+	// timestamp support produce text with no timing evidence at all. Record
+	// the negative answer persistently so the row explains itself instead of
+	// erroring identically on every attempt, and answer success-shaped so
+	// batch validation reports it as a definitive result rather than a failure.
+	usable, degraded, reason := validationTranscriptUsability(transcript)
+	if !usable {
+		if err := recordChapterValidationUnavailable(r.Context(), s.manager.Store().DB(), itemID, job.ID, reason); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		s.annotateChapterHygieneDetail(updated)
+		writeJSON(w, http.StatusOK, map[string]any{"status": "unavailable", "error": reason, "detail": updated})
+		return
+	}
 	artifact := validateChapterBaseline(itemID, job.ID, transcript, baseline, source, detail.Item.Duration)
+	if degraded {
+		artifact.Summary += "; no word-level timings — pause evidence unavailable"
+	}
 	if err := recordChapterValidation(r.Context(), s.manager.Store().DB(), itemID, job.ID, artifact); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
