@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
 - Keep library scans fresh without opting into automation: the scan scheduler is always-on whenever Audiobookshelf is configured, since scanning is read-only — coverage inventory and chapter-hygiene snapshots now refresh on the configured scan interval even when automatic transcription is disabled, and a first scan runs at startup when data is missing or stale.
 - Warn on stale scan data: the chapter hygiene dashboard flags when the newest scan is older than the scan interval, and the reported scan time now survives server restarts by falling back to persisted inventory rows instead of resetting to "not scanned yet".
