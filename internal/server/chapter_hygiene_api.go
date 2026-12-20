@@ -79,6 +79,23 @@ func (s *Server) chapterHygieneDetail(w http.ResponseWriter, r *http.Request, it
 	return detail, true
 }
 
+// writeChapterHygieneMutation reloads the detail after a mutation so the
+// response reflects post-write state, then merges it into the endpoint's
+// result fields. Every mutation endpoint shares this tail.
+func (s *Server) writeChapterHygieneMutation(w http.ResponseWriter, itemID string, fields map[string]any) {
+	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.annotateChapterHygieneDetail(updated)
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["detail"] = updated
+	writeJSON(w, http.StatusOK, fields)
+}
+
 func (s *Server) annotateChapterHygieneDetail(detail *ChapterHygieneDetail) {
 	if detail == nil {
 		return
@@ -267,13 +284,7 @@ func (s *Server) handleApplyChapterLookup(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadGateway, fmt.Errorf("chapters applied, but refresh failed: %w", s.redactConfiguredError(err)))
 		return
 	}
-	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.annotateChapterHygieneDetail(updated)
-	writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "backup_id": backupID, "detail": updated})
+	s.writeChapterHygieneMutation(w, itemID, map[string]any{"status": "applied", "backup_id": backupID})
 }
 
 // handleABSScanItem exposes Audiobookshelf's item rescan as an explicit
@@ -396,13 +407,7 @@ func (s *Server) handleValidateChapters(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		s.annotateChapterHygieneDetail(updated)
-		writeJSON(w, http.StatusOK, map[string]any{"status": "unavailable", "error": reason, "detail": updated})
+		s.writeChapterHygieneMutation(w, itemID, map[string]any{"status": "unavailable", "error": reason})
 		return
 	}
 	artifact := validateChapterBaseline(itemID, job.ID, transcript, baseline, source, detail.Item.Duration)
@@ -413,13 +418,7 @@ func (s *Server) handleValidateChapters(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.annotateChapterHygieneDetail(updated)
-	writeJSON(w, http.StatusOK, map[string]any{"status": artifact.Status, "validation": artifact, "detail": updated})
+	s.writeChapterHygieneMutation(w, itemID, map[string]any{"status": artifact.Status, "validation": artifact})
 }
 
 // handleApplyChapterValidation applies user-selected correction rows from the
@@ -546,13 +545,7 @@ func (s *Server) handleApplyChapterValidation(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadGateway, fmt.Errorf("chapters applied, but refresh failed: %w", s.redactConfiguredError(err)))
 		return
 	}
-	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.annotateChapterHygieneDetail(updated)
-	writeJSON(w, http.StatusOK, map[string]any{"status": validationStatus, "applied": applied, "backup_id": backupID, "detail": updated})
+	s.writeChapterHygieneMutation(w, itemID, map[string]any{"status": validationStatus, "applied": applied, "backup_id": backupID})
 }
 
 func (s *Server) handleListChapterBackups(w http.ResponseWriter, r *http.Request) {

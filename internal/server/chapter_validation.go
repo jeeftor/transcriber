@@ -417,7 +417,7 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 // the dashboard explains why validation cannot help this book instead of
 // failing silently or repeating the same error on every attempt.
 func recordChapterValidationUnavailable(ctx context.Context, db *sql.DB, itemID, jobID, reason string) error {
-	_, err := db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status='unavailable', validation_checked_at=?, validation_job_id=?, validation_json='', validation_summary=? WHERE item_id=?`,
+	_, err := db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status='unavailable', validation_checked_at=?, validation_job_id=?, validation_json='', validation_summary=?, validation_baseline_source='', validation_baseline_fingerprint='' WHERE item_id=?`,
 		time.Now().Unix(), jobID, reason, itemID)
 	return err
 }
@@ -427,7 +427,7 @@ func recordChapterValidation(ctx context.Context, db *sql.DB, itemID, jobID stri
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status=?, validation_checked_at=?, validation_job_id=?, validation_json=?, validation_summary=? WHERE item_id=?`,
-		artifact.Status, artifact.GeneratedAt.Unix(), jobID, string(data), artifact.Summary, itemID)
+	_, err = db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status=?, validation_checked_at=?, validation_job_id=?, validation_json=?, validation_summary=?, validation_baseline_source=?, validation_baseline_fingerprint=? WHERE item_id=?`,
+		artifact.Status, artifact.GeneratedAt.Unix(), jobID, string(data), artifact.Summary, artifact.BaselineSource, artifact.BaselineFingerprint, itemID)
 	return err
 }

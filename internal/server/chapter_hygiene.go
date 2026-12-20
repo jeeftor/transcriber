@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS chapter_hygiene_items (
     validation_job_id TEXT,
     validation_json TEXT,
     validation_summary TEXT,
+    validation_baseline_source TEXT,
+    validation_baseline_fingerprint TEXT,
     last_action TEXT,
     last_action_at INTEGER,
     last_backup_id TEXT,
@@ -61,8 +63,25 @@ CREATE INDEX IF NOT EXISTS chapter_backups_item ON chapter_backups(item_id, crea
 `
 
 func ensureChapterHygieneSchema(db *sql.DB) error {
-	_, err := db.Exec(chapterHygieneSchema)
-	return err
+	if _, err := db.Exec(chapterHygieneSchema); err != nil {
+		return err
+	}
+	// Lightweight migration: databases created before baseline tracking need
+	// the columns added in place. SQLite has no IF NOT EXISTS for columns.
+	var count int
+	row := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('chapter_hygiene_items') WHERE name='validation_baseline_source'`)
+	if err := row.Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.Exec(`ALTER TABLE chapter_hygiene_items ADD COLUMN validation_baseline_source TEXT`); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`ALTER TABLE chapter_hygiene_items ADD COLUMN validation_baseline_fingerprint TEXT`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func absChapterBoundaries(entries []abs.Chapter) []chapters.ChapterBoundary {
@@ -179,6 +198,12 @@ type ChapterHygieneItem struct {
 	ValidationCheckedAt  *time.Time `json:"validation_checked_at,omitempty"`
 	ValidationJobID      string     `json:"validation_job_id,omitempty"`
 	ValidationSummary    string     `json:"validation_summary,omitempty"`
+	// ValidationNeedsRerun is derived at read time: the persisted validation
+	// was keyed to the live chapter list, and that list has changed since —
+	// so its outcome no longer describes reality. Lookup-baseline artifacts
+	// are excluded because they never claimed to describe current chapters,
+	// and applied states are historical facts rather than baseline claims.
+	ValidationNeedsRerun bool       `json:"validation_needs_rerun,omitempty"`
 	LastAction           string     `json:"last_action,omitempty"`
 	LastActionAt         *time.Time `json:"last_action_at,omitempty"`
 	LastBackupID         string     `json:"last_backup_id,omitempty"`
@@ -219,6 +244,7 @@ func scanChapterHygieneRows(rows *sql.Rows) ([]ChapterHygieneItem, error) {
 		var libraryName, title, author, coverage sql.NullString
 		var asin, isbn, kind, fingerprint sql.NullString
 		var lookupStatus, lookupError, validationStatus, validationJobID, validationSummary sql.NullString
+		var validationBaselineSource, validationBaselineFingerprint sql.NullString
 		var lastAction, lastBackupID sql.NullString
 		var excluded int
 		var lookupChecked, validationChecked, lastActionAt sql.NullInt64
@@ -232,6 +258,7 @@ func scanChapterHygieneRows(rows *sql.Rows) ([]ChapterHygieneItem, error) {
 			&lookupStatus, &lookupChecked, &lookupChapterCount, &lookupAccurate,
 			&lookupRuntime, &lookupError,
 			&validationStatus, &validationChecked, &validationJobID, &validationSummary,
+			&validationBaselineSource, &validationBaselineFingerprint,
 			&lastAction, &lastActionAt, &lastBackupID, &updatedAt,
 		); err != nil {
 			return nil, err
@@ -267,6 +294,12 @@ func scanChapterHygieneRows(rows *sql.Rows) ([]ChapterHygieneItem, error) {
 		item.ValidationCheckedAt = nullableUnix(validationChecked)
 		item.ValidationJobID = validationJobID.String
 		item.ValidationSummary = validationSummary.String
+		switch item.ValidationStatus {
+		case "clean", "corrections_suggested", "insufficient_evidence":
+			item.ValidationNeedsRerun = validationBaselineSource.String == "current" &&
+				validationBaselineFingerprint.String != "" &&
+				validationBaselineFingerprint.String != item.ChapterFingerprint
+		}
 		item.LastAction = lastAction.String
 		item.LastActionAt = nullableUnix(lastActionAt)
 		item.LastBackupID = lastBackupID.String
@@ -289,6 +322,7 @@ func (s *Store) ListChapterHygiene(filter, libraryID string) ([]ChapterHygieneIt
 			c.lookup_status, c.lookup_checked_at, c.lookup_chapter_count, c.lookup_is_accurate,
 			c.lookup_runtime_seconds, c.lookup_error,
 			c.validation_status, c.validation_checked_at, c.validation_job_id, c.validation_summary,
+			c.validation_baseline_source, c.validation_baseline_fingerprint,
 			c.last_action, c.last_action_at, c.last_backup_id, c.updated_at
 		FROM inventory_items i
 		LEFT JOIN chapter_hygiene_items c ON c.item_id=i.item_id
@@ -373,7 +407,7 @@ func chapterHygieneFilterMatches(item ChapterHygieneItem, filter string, lookupC
 	case "lookup-found":
 		return item.LookupStatus == "found"
 	case "needs-validation":
-		return item.CompleteJobID != "" && (item.ValidationStatus == "" || item.ValidationStatus == "not_run" || item.ValidationStatus == "stale")
+		return item.CompleteJobID != "" && (item.ValidationStatus == "" || item.ValidationStatus == "not_run" || item.ValidationNeedsRerun)
 	case "validation":
 		return item.ValidationStatus != "" && item.ValidationStatus != "not_run"
 	default:
@@ -429,6 +463,7 @@ func (s *Store) GetChapterHygieneDetail(itemID string) (*ChapterHygieneDetail, e
 			c.lookup_status, c.lookup_checked_at, c.lookup_chapter_count, c.lookup_is_accurate,
 			c.lookup_runtime_seconds, c.lookup_error,
 			c.validation_status, c.validation_checked_at, c.validation_job_id, c.validation_summary,
+			c.validation_baseline_source, c.validation_baseline_fingerprint,
 			c.last_action, c.last_action_at, c.last_backup_id, c.updated_at
 		FROM inventory_items i
 		LEFT JOIN chapter_hygiene_items c ON c.item_id=i.item_id

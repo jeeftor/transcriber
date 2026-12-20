@@ -121,6 +121,8 @@ Before validation, the item is refreshed from Audiobookshelf so `current` means 
 
 The artifact contains aggregate counts, median/mean deltas, consistent-offset indication, unmatched heading observations, per-row evidence, proposed chapters, and a human summary. Validation is read-only.
 
+Validation outcomes (`clean`, `corrections_suggested`, `insufficient_evidence`) are claims about the baseline they were keyed to. The baseline source and fingerprint persist beside the outcome, so when the live chapter list changes afterward — an edit inside Audiobookshelf, a provider apply, a restore — current-baseline validations are derived as needing a rerun: the row badge shows staleness and the needs-validation filter surfaces the book. Lookup-baseline artifacts never claimed to describe current chapters, and applied states are historical facts rather than baseline claims; neither flips back on its own.
+
 ### CH-11: Correction application — implemented
 
 The browser presents correction rows with checkboxes. Applying corrections submits selected artifact row indexes rather than raw client timestamps. The server verifies that rows are high-confidence corrections, verifies current-baseline fingerprint freshness, rebuilds intervals, validates duration/order, writes a SQLite chapter backup, performs the ABS replacement, records the mutation, and refreshes the inventory snapshot. No automatic nightly chapter mutation is permitted.

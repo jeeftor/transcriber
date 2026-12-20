@@ -1743,6 +1743,7 @@ function lookupMeta(item) {
 }
 
 function validationMeta(item) {
+  if (item.validation_needs_rerun) return ['warn', 'stale — rerun'];
   switch (item.validation_status) {
     case 'clean': return ['good', 'clean'];
     case 'corrections_suggested': return ['warn', 'corrections'];
@@ -1810,7 +1811,8 @@ function renderChapterHygiene() {
   } else if (hyg.lastError) {
     el.hygieneStatus.textContent = `scan failed: ${hyg.lastError}`;
   } else if (summary && summary.total > 0) {
-    el.hygieneStatus.textContent = `${summary.total} books indexed${hyg.lastScan ? ` · last scan ${new Date(hygieneTimestamp(hyg.lastScan)).toLocaleString()}` : ''}${hyg.scanStale ? ' — scan data is stale, changes made inside Audiobookshelf may be missing' : ''}`;
+    const scanTime = hygieneTimestamp(hyg.lastScan);
+    el.hygieneStatus.textContent = `${summary.total} books indexed${scanTime ? ` · last scan ${scanTime.toLocaleString()}` : ''}${hyg.scanStale ? ' — scan data is stale, changes made inside Audiobookshelf may be missing' : ''}`;
     el.hygieneStatus.classList.toggle('hygiene-status-stale', hyg.scanStale);
   } else {
     el.hygieneStatus.textContent = 'chapter inventory not scanned yet — run a scan';
@@ -1831,7 +1833,7 @@ function renderChapterHygiene() {
 
 function hygieneTimestamp(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 0 : value;
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function hygieneRowHtml(item) {
