@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 - Detect stale published sidecars by content instead of timestamps: the server records a hash of the published artifact bytes and flags the publish row out-of-date whenever the current artifacts no longer match — covering rebuilt corrections, retranscription, and any other artifact change — without false positives when re-running corrections reproduces identical bytes.
 
