@@ -70,10 +70,14 @@ func flattenTranscriptWords(transcript transcribe.Transcript) []timedWord {
 		if len(segment.Words) > 0 {
 			for wordIndex, word := range segment.Words {
 				text := strings.TrimSpace(word.Word)
-				if text == "" {
+				normalized := normalizeToken(text)
+				// Whisper often emits punctuation as its own zero-length token.
+				// It is not speech and must not erase a measured pause or make a
+				// standalone heading look like a longer mixed segment.
+				if text == "" || normalized == "" {
 					continue
 				}
-				words = append(words, timedWord{text: text, normalized: normalizeToken(text), start: word.Start, end: word.End, segmentIndex: segmentIndex, wordIndex: wordIndex})
+				words = append(words, timedWord{text: text, normalized: normalized, start: word.Start, end: word.End, segmentIndex: segmentIndex, wordIndex: wordIndex})
 			}
 			continue
 		}
@@ -127,6 +131,50 @@ func isStructuralMarker(marker string) bool {
 	default:
 		return false
 	}
+}
+
+// ObservationBoundary converts speech onset into a conservative navigation
+// boundary. It uses at most half the measured preceding pause, capped at 1.5
+// seconds, because audiobook chapter boundaries normally sit inside the pause
+// before the spoken heading rather than on the first phoneme.
+func ObservationBoundary(observation HeadingObservation) float64 {
+	lead := 0.0
+	// Segment-derived token timings are evenly spaced approximations, not
+	// acoustic evidence; moving those boundaries backwards would manufacture
+	// precision the backend never supplied.
+	if !observation.Synthetic && observation.PauseBefore >= 0.6 {
+		lead = math.Min(observation.PauseBefore/2, 1.5)
+	}
+	return math.Max(0, observation.Start-lead)
+}
+
+// PauseObservation is a measured gap between adjacent timestamped words. It
+// is acoustic evidence inferred from recognition timing, not a semantic
+// heading; reconciliation therefore treats it as positional corroboration.
+type PauseObservation struct {
+	Start    float64 `json:"start"`
+	End      float64 `json:"end"`
+	Duration float64 `json:"duration"`
+}
+
+// ObservePauses extracts gaps from authoritative word timings. Synthetic
+// word timings are evenly spaced approximations and deliberately produce no
+// pause evidence.
+func ObservePauses(transcript transcribe.Transcript) []PauseObservation {
+	words := flattenTranscriptWords(transcript)
+	pauses := make([]PauseObservation, 0)
+	for index := 1; index < len(words); index++ {
+		previous, next := words[index-1], words[index]
+		if previous.synthetic || next.synthetic {
+			continue
+		}
+		gap := next.start - previous.end
+		if gap < 0.4 || gap > 30 {
+			continue
+		}
+		pauses = append(pauses, PauseObservation{Start: previous.end, End: next.start, Duration: gap})
+	}
+	return pauses
 }
 
 // ParseOrdinal interprets decimal digits, Roman numerals, and English number
@@ -224,27 +272,42 @@ func ObserveHeadings(transcript transcribe.Transcript) []HeadingObservation {
 				consumed++
 			}
 		}
+		// Numbered division nouns are noisy in ordinary narration ("the scene",
+		// "that book"). Without an ordinal they are not useful structural
+		// evidence at all; unlike prologue/epilogue, a bare "chapter" or "book"
+		// is almost never an actual announced heading.
+		if ordinal == 0 && !isStructuralMarker(marker) {
+			continue
+		}
 
 		pauseBefore := 0.0
+		if index > 0 {
+			// Word timings inside one Whisper segment are still acoustic evidence:
+			// narrators often pause before a heading without the recognizer opening
+			// a new segment. Count same-segment lead-in separately as negative
+			// evidence, but do not throw away the measured gap itself.
+			pauseBefore = math.Max(0, word.start-words[index-1].end)
+		}
 		wordsBefore := 0
 		for before := index - 1; before >= 0; before-- {
 			if words[before].segmentIndex != word.segmentIndex {
-				pauseBefore = math.Max(0, word.start-words[before].end)
 				break
 			}
 			wordsBefore++
 		}
-		if wordsBefore == 0 {
-			for before := index - 1; before >= 0; before-- {
-				if words[before].segmentIndex != word.segmentIndex {
-					pauseBefore = math.Max(0, word.start-words[before].end)
-					break
-				}
-			}
-		}
 		pauseAfter := 0.0
 		if consumed+1 < len(words) {
 			pauseAfter = math.Max(0, words[consumed+1].start-end)
+		}
+		standalone := true
+		for _, segmentWord := range words {
+			if segmentWord.segmentIndex != word.segmentIndex {
+				continue
+			}
+			if segmentWord.wordIndex < word.wordIndex || segmentWord.wordIndex > words[consumed].wordIndex {
+				standalone = false
+				break
+			}
 		}
 
 		confidence := 0.25
@@ -255,6 +318,9 @@ func ObserveHeadings(transcript transcribe.Transcript) []HeadingObservation {
 		}
 		if isStructuralMarker(marker) {
 			confidence += 0.1
+		}
+		if standalone {
+			confidence += 0.25
 		}
 		if wordsBefore == 0 {
 			confidence += 0.15
@@ -272,6 +338,15 @@ func ObserveHeadings(transcript transcribe.Transcript) []HeadingObservation {
 		if word.synthetic {
 			confidence -= 0.08
 		}
+		if index > 0 {
+			switch words[index-1].normalized {
+			case "the", "a", "an", "this", "that", "these", "those", "same", "his", "her", "its", "their", "our", "my":
+				// Whisper often isolates the object of an ordinary sentence into
+				// its own segment ("recall the" / "scene."), making it look like a
+				// standalone heading if cross-segment lexical context is ignored.
+				confidence -= 0.3
+			}
+		}
 		if strings.Contains(strings.ToLower(strings.Join(tokensAround(words, index), " ")), marker+" of") {
 			confidence -= 0.28
 		}
@@ -288,7 +363,23 @@ func ObserveHeadings(transcript transcribe.Transcript) []HeadingObservation {
 		})
 	}
 	sort.SliceStable(observations, func(i, j int) bool { return observations[i].Start < observations[j].Start })
-	return observations
+	// Chunk boundaries can duplicate the same heading once at the end of one
+	// recognition segment and again at the start of the next. Collapse exact
+	// duplicate keys within a few seconds, retaining the stronger observation.
+	deduped := make([]HeadingObservation, 0, len(observations))
+	for _, observation := range observations {
+		if len(deduped) > 0 {
+			previous := &deduped[len(deduped)-1]
+			if previous.Marker == observation.Marker && previous.Ordinal == observation.Ordinal && math.Abs(previous.Start-observation.Start) < 5 {
+				if observation.Confidence > previous.Confidence {
+					*previous = observation
+				}
+				continue
+			}
+		}
+		deduped = append(deduped, observation)
+	}
+	return deduped
 }
 
 func tokensAround(words []timedWord, center int) []string {
@@ -349,79 +440,79 @@ func keyMatches(key baselineKey, observation HeadingObservation) bool {
 }
 
 // AlignHeadings conservatively joins baseline chapters to independently
-// observed spoken headings. Reconciliation targets small metadata drift, so
-// high-confidence local matches within three minutes are preferred. A second
-// sequence pass allows sparse structural headings (Prologue/Epilogue) even
-// when timing differs more substantially.
+// observed spoken headings. It is a monotonic sequence alignment rather than
+// independent nearest-neighbor matching: one observation cannot be consumed
+// twice and matches cannot cross. Exact ordinal headings retain a small score
+// even beyond three minutes because edition/runtime differences accumulate
+// into large offsets by the end of a long audiobook; low-confidence distant
+// observations still fail validation's application thresholds.
 func AlignHeadings(baseline []BaselineHeading, observations []HeadingObservation) []HeadingMatch {
-	matches := make([]HeadingMatch, 0)
-	used := make(map[int]bool)
-	previousObservationStart := -1.0
+	if len(baseline) == 0 || len(observations) == 0 {
+		return nil
+	}
+	scores := make([][]float64, len(baseline))
 	for index, entry := range baseline {
+		scores[index] = make([]float64, len(observations))
 		key := keyForBaseline(entry.Title)
-		best := -1
-		bestScore := 0.0
-		bestDelta := 0.0
 		for observationIndex, observation := range observations {
-			if used[observationIndex] || !keyMatches(key, observation) {
+			if !keyMatches(key, observation) {
 				continue
 			}
-			if observation.Start <= previousObservationStart {
+			absDelta := math.Abs(observation.Start - entry.Start)
+			timeScore := 0.0
+			switch {
+			case absDelta <= 180:
+				timeScore = math.Max(0, 1-absDelta/180) * 0.18
+			case key.ordinal > 0 && key.ordinal == observation.Ordinal && observation.Confidence >= 0.75:
+				// Do not impose a hard cutoff on exact numbered headings. A tiny
+				// edition mismatch becomes minutes of drift after twenty hours.
+				timeScore = 0.08
+			case key.structure && absDelta <= 3600:
+				timeScore = (1 - absDelta/3600) * 0.08
+			default:
 				continue
 			}
-			delta := observation.Start - entry.Start
-			absDelta := math.Abs(delta)
-			if absDelta > 180 {
-				continue
-			}
-			score := observation.Confidence + math.Max(0, 1-absDelta/180)*0.18
-			if score > bestScore {
-				best = observationIndex
-				bestScore = score
-				bestDelta = delta
-			}
-		}
-		if best >= 0 {
-			used[best] = true
-			observation := observations[best]
-			previousObservationStart = observation.Start
-			matches = append(matches, HeadingMatch{BaselineIndex: index, Observation: observation, Score: bestScore, TimeDelta: bestDelta, SequenceLocal: true})
+			scores[index][observationIndex] = observation.Confidence + timeScore
 		}
 	}
 
-	// Structural front/back matter often has no number and may be further
-	// from a coarse metadata timestamp. Fill only still-unmatched baseline
-	// entries, preserving monotonic order and never stealing a local match.
-	matchedBaseline := make(map[int]bool)
-	for _, match := range matches {
-		matchedBaseline[match.BaselineIndex] = true
+	// LCS-style dynamic programming over the two ordered sequences. Skipping a
+	// baseline or observation is free; evidence thresholds are applied later so
+	// weak matches remain visible as weak rows rather than being hidden here.
+	dp := make([][]float64, len(baseline)+1)
+	for i := range dp {
+		dp[i] = make([]float64, len(observations)+1)
 	}
-	for index, entry := range baseline {
-		if matchedBaseline[index] {
-			continue
-		}
-		key := keyForBaseline(entry.Title)
-		if !key.structure {
-			continue
-		}
-		best := -1
-		bestScore := 0.0
-		for observationIndex, observation := range observations {
-			if used[observationIndex] || !keyMatches(key, observation) {
-				continue
+	for i := len(baseline) - 1; i >= 0; i-- {
+		for j := len(observations) - 1; j >= 0; j-- {
+			best := dp[i+1][j]
+			if dp[i][j+1] > best {
+				best = dp[i][j+1]
 			}
-			score := observation.Confidence - math.Min(math.Abs(observation.Start-entry.Start)/3600, 0.2)
-			if score > bestScore {
-				best = observationIndex
-				bestScore = score
+			if scores[i][j] > 0 && dp[i+1][j+1]+scores[i][j] > best {
+				best = dp[i+1][j+1] + scores[i][j]
 			}
-		}
-		if best >= 0 && bestScore >= 0.55 {
-			used[best] = true
-			observation := observations[best]
-			matches = append(matches, HeadingMatch{BaselineIndex: index, Observation: observation, Score: bestScore, TimeDelta: observation.Start - entry.Start})
+			dp[i][j] = best
 		}
 	}
-	sort.SliceStable(matches, func(i, j int) bool { return matches[i].BaselineIndex < matches[j].BaselineIndex })
+
+	matches := make([]HeadingMatch, 0)
+	for i, j := 0, 0; i < len(baseline) && j < len(observations); {
+		if scores[i][j] > 0 && dp[i][j] == dp[i+1][j+1]+scores[i][j] {
+			observation := observations[j]
+			matches = append(matches, HeadingMatch{
+				BaselineIndex: i, Observation: observation, Score: scores[i][j],
+				TimeDelta: observation.Start - baseline[i].Start, SequenceLocal: math.Abs(observation.Start-baseline[i].Start) <= 180,
+			})
+			i++
+			j++
+			continue
+		}
+		if dp[i+1][j] >= dp[i][j+1] {
+			i++
+		} else {
+			j++
+		}
+	}
 	return matches
 }

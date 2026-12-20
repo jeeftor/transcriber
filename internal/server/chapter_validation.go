@@ -35,6 +35,8 @@ type ChapterValidationEntry struct {
 	MatchScore     float64 `json:"match_score,omitempty"`
 	Status         string  `json:"status"` // unchanged, correction, weak_match, missing
 	EvidenceText   string  `json:"evidence_text,omitempty"`
+	EvidenceKind   string  `json:"evidence_kind,omitempty"`
+	PauseDuration  float64 `json:"pause_duration,omitempty"`
 	PauseBefore    float64 `json:"pause_before,omitempty"`
 	PauseAfter     float64 `json:"pause_after,omitempty"`
 	Reason         string  `json:"reason,omitempty"`
@@ -54,6 +56,7 @@ type ChapterValidationArtifact struct {
 	BaselineCount         int                           `json:"baseline_count"`
 	ObservationCount      int                           `json:"observation_count"`
 	MatchedCount          int                           `json:"matched_count"`
+	PauseEvidenceCount    int                           `json:"pause_evidence_count"`
 	CorrectionCount       int                           `json:"correction_count"`
 	UnchangedCount        int                           `json:"unchanged_count"`
 	MissingCount          int                           `json:"missing_count"`
@@ -135,16 +138,32 @@ func median(values []float64) float64 {
 }
 
 func suggestedBoundary(observation chapters.HeadingObservation) float64 {
-	// Whisper commonly starts a segment at the first speech after silence.
-	// Use at most half the measured preceding pause, capped at 1.5 seconds,
-	// so the navigation point lands inside the pause without drifting into
-	// music or a long untranscribed prelude. Without pause evidence, do not
-	// invent an earlier timestamp.
-	lead := 0.0
-	if observation.PauseBefore >= 0.6 {
-		lead = math.Min(observation.PauseBefore/2, 1.5)
+	return chapters.ObservationBoundary(observation)
+}
+
+func bestValidationPause(pauses []chapters.PauseObservation, target, window float64) (chapters.PauseObservation, bool) {
+	bestScore := 0.0
+	var best chapters.PauseObservation
+	found := false
+	for _, pause := range pauses {
+		if pause.Duration < 1.5 {
+			continue
+		}
+		// The proposed navigation point is the end of silence. Score distance
+		// against that same point rather than the pause center; otherwise long
+		// structural pauses are penalized merely for being long.
+		distance := math.Abs(pause.End - target)
+		if distance > window {
+			continue
+		}
+		score := pause.Duration - (distance/window)*math.Min(pause.Duration, 4)
+		if score > bestScore {
+			bestScore = score
+			best = pause
+			found = true
+		}
 	}
-	return math.Max(0, observation.Start-lead)
+	return best, found
 }
 
 // validateChapterBaseline reconciles a baseline against transcript evidence.
@@ -156,6 +175,7 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 		baselineHeadings = append(baselineHeadings, chapters.BaselineHeading{Index: index, Title: entry.Title, Start: entry.Start, End: entry.End})
 	}
 	observations := chapters.ObserveHeadings(transcript)
+	pauses := chapters.ObservePauses(transcript)
 	matches := chapters.AlignHeadings(baselineHeadings, observations)
 	matchesByBaseline := make(map[int]chapters.HeadingMatch, len(matches))
 	usedObservations := make(map[float64]bool)
@@ -163,6 +183,44 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 		matchesByBaseline[match.BaselineIndex] = match
 		usedObservations[match.Observation.Start] = true
 	}
+
+	type pauseEvidence struct {
+		pause      chapters.PauseObservation
+		suggested  float64
+		delta      float64
+		distance   float64
+		consistent bool
+	}
+	pauseByBaseline := make(map[int]pauseEvidence)
+	strongPauseDeltas := make([]float64, 0)
+	for index, entry := range baseline {
+		if _, spoken := matchesByBaseline[index]; spoken {
+			continue
+		}
+		pause, ok := bestValidationPause(pauses, entry.Start, 12)
+		if !ok {
+			continue
+		}
+		evidence := pauseEvidence{pause: pause, suggested: pause.End, delta: pause.End - entry.Start, distance: math.Abs(pause.End - entry.Start)}
+		pauseByBaseline[index] = evidence
+		if pause.Duration >= 2 && math.Abs(evidence.delta) <= 8 {
+			strongPauseDeltas = append(strongPauseDeltas, evidence.delta)
+		}
+	}
+	pauseMedian := 0.0
+	consistentPauseOffsets := 0
+	if len(strongPauseDeltas) >= 4 {
+		pauseMedian = median(strongPauseDeltas)
+		for _, delta := range strongPauseDeltas {
+			if math.Abs(delta-pauseMedian) <= 0.75 {
+				consistentPauseOffsets++
+			}
+		}
+	}
+	// A single two-second pause is just a sentence break. Several independent
+	// chapter positions with the same pause-derived offset are much stronger
+	// evidence that the metadata carries a systematic small offset.
+	useConsistentPauseBoost := consistentPauseOffsets >= 4 && consistentPauseOffsets*2 >= len(strongPauseDeltas)
 
 	artifact := &ChapterValidationArtifact{
 		Version: 1, GeneratedAt: time.Now().UTC(), ItemID: itemID, JobID: jobID,
@@ -189,6 +247,7 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 			row.Confidence = confidence
 			row.MatchScore = match.Score
 			row.EvidenceText = observation.Text
+			row.EvidenceKind = "spoken_heading"
 			row.PauseBefore = observation.PauseBefore
 			row.PauseAfter = observation.PauseAfter
 			deltas = append(deltas, delta)
@@ -205,6 +264,47 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 			default:
 				row.Status = "weak_match"
 				row.Reason = "possible spoken heading was too weak to trust automatically"
+				artifact.WeakMatchCount++
+			}
+		} else if evidence, ok := pauseByBaseline[index]; ok {
+			// Without a spoken heading, a long local pause is positional rather
+			// than identity evidence. Very long pauses can stand alone; shorter
+			// pauses require the same offset to recur across several chapters.
+			pause := evidence.pause
+			suggested := evidence.suggested
+			delta := evidence.delta
+			confidence := 0.46 + math.Min(pause.Duration/4, 1)*0.22 - math.Min(evidence.distance/12, 1)*0.16
+			consistent := useConsistentPauseBoost && pause.Duration >= 2 && math.Abs(delta-pauseMedian) <= 0.75
+			if consistent {
+				confidence += 0.16
+			}
+			row.EvidenceStart = pause.Start
+			row.EvidenceEnd = pause.End
+			row.SuggestedStart = suggested
+			row.Delta = delta
+			row.Confidence = confidence
+			row.EvidenceKind = "pause"
+			row.PauseDuration = pause.Duration
+			row.EvidenceText = fmt.Sprintf("%.1fs pause in narration", pause.Duration)
+			artifact.PauseEvidenceCount++
+			deltas = append(deltas, delta)
+			switch {
+			case math.Abs(delta) <= 1:
+				row.Status = "unchanged"
+				row.Reason = "nearby narration pause corroborates the current boundary"
+				artifact.UnchangedCount++
+			case confidence >= 0.65:
+				row.Status = "correction"
+				if consistent {
+					row.Reason = "pause-derived offset is consistent across multiple chapters"
+				} else {
+					row.Reason = "very strong nearby narration pause differs from the current boundary"
+				}
+				proposed = suggested
+				artifact.CorrectionCount++
+			default:
+				row.Status = "weak_match"
+				row.Reason = "nearby narration pause is not strong enough to trust automatically"
 				artifact.WeakMatchCount++
 			}
 		} else {
@@ -269,7 +369,8 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 	default:
 		artifact.Status = "insufficient_evidence"
 	}
-	artifact.Summary = fmt.Sprintf("%d/%d chapters matched; median delta %+.1fs; %d corrections", artifact.MatchedCount, len(baseline), artifact.MedianDelta, artifact.CorrectionCount)
+	evidenceCount := artifact.MatchedCount + artifact.PauseEvidenceCount
+	artifact.Summary = fmt.Sprintf("%d/%d chapters with evidence (%d spoken, %d pause); median delta %+.1fs; %d corrections", evidenceCount, len(baseline), artifact.MatchedCount, artifact.PauseEvidenceCount, artifact.MedianDelta, artifact.CorrectionCount)
 
 	// Include a small sample of unused observations. These are often real
 	// headings missing from the baseline, but they can also be narrative

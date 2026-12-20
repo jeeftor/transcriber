@@ -41,16 +41,57 @@ func TestValidateChapterBaselineSuggestsConservativeCorrections(t *testing.T) {
 	}
 }
 
-func TestValidateChapterBaselineLeavesUnmatchedChaptersAlone(t *testing.T) {
+func TestValidateChapterBaselineAppliesVeryStrongPauseEvidence(t *testing.T) {
 	baseline := []abs.Chapter{
 		{ID: 0, Title: "Chapter 1", Start: 10.5, End: 101.5},
 		{ID: 1, Title: "Chapter 99", Start: 101.5, End: 180},
 	}
 	artifact := validateChapterBaseline("item", "job", validationTranscriptFixture(), baseline, "current", 180)
-	if artifact.CorrectionCount != 0 || artifact.MissingCount != 1 {
+	if artifact.CorrectionCount != 1 || artifact.WeakMatchCount != 0 || artifact.PauseEvidenceCount != 1 {
 		t.Fatalf("unexpected artifact counts: %+v", artifact)
 	}
-	if artifact.ProposedChapters[1].Start != baseline[1].Start {
-		t.Fatalf("unmatched chapter changed: %+v", artifact.ProposedChapters)
+	if artifact.Entries[1].EvidenceKind != "pause" || artifact.ProposedChapters[1].Start != 103 {
+		t.Fatalf("strong pause correction wrong: %+v", artifact.Entries[1])
+	}
+}
+
+func TestValidateChapterBaselineKeepsOrdinaryIsolatedPauseWeak(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 40, Segments: []transcribe.Segment{
+		{Start: 0, End: 18, Text: "before", Words: []transcribe.Word{{Word: "before", Start: 0, End: 18}}},
+		{Start: 20, End: 40, Text: "after", Words: []transcribe.Word{{Word: "after", Start: 20, End: 40}}},
+	}}
+	baseline := []abs.Chapter{{ID: 0, Title: "Chapter 1", Start: 18.2, End: 40}}
+	artifact := validateChapterBaseline("item", "job", transcript, baseline, "current", 40)
+	if artifact.CorrectionCount != 0 || artifact.WeakMatchCount != 1 || artifact.PauseEvidenceCount != 1 {
+		t.Fatalf("ordinary isolated pause should stay weak: %+v", artifact)
+	}
+	if artifact.ProposedChapters[0].Start != baseline[0].Start {
+		t.Fatalf("weak pause changed proposal: %+v", artifact.ProposedChapters)
+	}
+}
+
+func TestValidateChapterBaselineBoostsConsistentPauseOffsets(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 172, Segments: []transcribe.Segment{
+		{Start: 0, End: 170, Text: "narration", Words: []transcribe.Word{
+			{Word: "a", Start: 0, End: 10}, {Word: "b", Start: 12, End: 48},
+			{Word: "c", Start: 50, End: 88}, {Word: "d", Start: 90, End: 128},
+			{Word: "e", Start: 130, End: 170},
+		}},
+	}}
+	baseline := []abs.Chapter{
+		{ID: 0, Title: "Chapter 1", Start: 10, End: 48},
+		{ID: 1, Title: "Chapter 2", Start: 48, End: 88},
+		{ID: 2, Title: "Chapter 3", Start: 88, End: 128},
+		{ID: 3, Title: "Chapter 4", Start: 128, End: 172},
+	}
+	artifact := validateChapterBaseline("item", "job", transcript, baseline, "current", 172)
+	if artifact.CorrectionCount != 4 {
+		t.Fatalf("consistent pause offsets should produce 4 corrections: %+v", artifact.Entries)
+	}
+	for index, entry := range artifact.Entries {
+		want := baseline[index].Start + 2
+		if entry.Status != "correction" || entry.EvidenceKind != "pause" || entry.SuggestedStart != want {
+			t.Fatalf("entry %d wrong: %+v", index, entry)
+		}
 	}
 }

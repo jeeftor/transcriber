@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add a Chapter hygiene dashboard for Audiobookshelf: chapter-kind inventory, direct ABS links, metadata quick-match and rescan actions, ASIN-backed provider chapter lookup, batch lookup/validation, sortable/filterable rows, and persistent per-book snapshots.
+- Validate chapter timestamps against completed transcripts using spoken-heading evidence, word-level pause evidence, and consistent-offset analysis. Review conservative corrections before applying them; weak evidence stays unchanged.
+- Apply provider chapters or selected validation corrections through backup-first server APIs. Chapter backups are reviewable and restorable, and restores create their own safety backup first.
+- Improve transcript heading detection with word-level timing, pause context, short heading phrases instead of long segment text, compound ordinals, and duplicate recognition-segment collapse.
+
 ## 0.15.1
 
 - Fix Audiobookshelf search finding nothing for author or series names: Audiobookshelf returns those matches in separate buckets, which are now merged into results (books by matched authors are looked up and included, deduplicated with title matches).

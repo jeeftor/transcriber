@@ -28,7 +28,7 @@ func (s *Server) annotateChapterHygiene(items []ChapterHygieneItem) {
 	}
 	for index := range items {
 		if base != "" {
-			items[index].ABSURL = base + "/item/" + items[index].ItemID
+			items[index].ABSURL = base + "/audiobook/" + items[index].ItemID
 		}
 	}
 }
@@ -71,6 +71,15 @@ func (s *Server) chapterHygieneDetail(w http.ResponseWriter, r *http.Request, it
 	s.annotateChapterHygiene(items)
 	detail.Item = items[0]
 	return detail, true
+}
+
+func (s *Server) annotateChapterHygieneDetail(detail *ChapterHygieneDetail) {
+	if detail == nil {
+		return
+	}
+	items := []ChapterHygieneItem{detail.Item}
+	s.annotateChapterHygiene(items)
+	detail.Item = items[0]
 }
 
 func (s *Server) handleGetChapterHygieneItem(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +139,7 @@ func (s *Server) handleChapterLookup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, detailErr)
 		return
 	}
+	s.annotateChapterHygieneDetail(detail)
 	status := "found"
 	message := ""
 	if lookupErr != nil {
@@ -230,6 +240,7 @@ func (s *Server) handleApplyChapterLookup(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.annotateChapterHygieneDetail(updated)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "backup_id": backupID, "detail": updated})
 }
 
@@ -255,6 +266,7 @@ func (s *Server) handleABSScanItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.annotateChapterHygieneDetail(detail)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "scanned", "detail": detail})
 }
 
@@ -294,6 +306,7 @@ func (s *Server) handleABSMatchItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, detailErr)
 		return
 	}
+	s.annotateChapterHygieneDetail(detail)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "matched", "updated": result.Updated, "warning": result.Warning, "detail": detail})
 }
 
@@ -350,6 +363,7 @@ func (s *Server) handleValidateChapters(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.annotateChapterHygieneDetail(updated)
 	writeJSON(w, http.StatusOK, map[string]any{"status": artifact.Status, "validation": artifact, "detail": updated})
 }
 
@@ -405,9 +419,17 @@ func (s *Server) handleApplyChapterValidation(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
 		return
 	}
-	if artifact.BaselineSource == "current" && validationFingerprint(item.Media.Chapters) != artifact.BaselineFingerprint {
-		writeError(w, http.StatusConflict, errors.New("Audiobookshelf chapters changed after validation; rerun validation before applying"))
-		return
+	switch artifact.BaselineSource {
+	case "current":
+		if validationFingerprint(item.Media.Chapters) != artifact.BaselineFingerprint {
+			writeError(w, http.StatusConflict, errors.New("Audiobookshelf chapters changed after validation; rerun validation before applying"))
+			return
+		}
+	case "lookup":
+		if validationFingerprint(detail.LookupChapters) != artifact.BaselineFingerprint {
+			writeError(w, http.StatusConflict, errors.New("provider chapter lookup changed after validation; rerun validation before applying"))
+			return
+		}
 	}
 
 	starts := make([]float64, len(artifact.Entries))
@@ -474,5 +496,76 @@ func (s *Server) handleApplyChapterValidation(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.annotateChapterHygieneDetail(updated)
 	writeJSON(w, http.StatusOK, map[string]any{"status": validationStatus, "applied": applied, "backup_id": backupID, "detail": updated})
+}
+
+func (s *Server) handleListChapterBackups(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	backups, err := s.manager.Store().ListChapterBackups(r.PathValue("id"), 50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if backups == nil {
+		backups = []ChapterBackup{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
+}
+
+// handleRestoreChapterBackup is itself backup-first: the list being replaced
+// is preserved before the older list is restored, so an accidental restore is
+// reversible too.
+func (s *Server) handleRestoreChapterBackup(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	backup, err := s.manager.Store().GetChapterBackup(itemID, r.PathValue("backupID"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	item, err := s.config.ABSClient.Item(r.Context(), itemID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	restored := absNativeChapters(backup.Chapters)
+	// Empty backups are meaningful: they represent the pre-enrichment state of
+	// a book whose ABS chapter list was empty, so restore must be able to ask
+	// ABS to clear the list rather than being rejected as an upload candidate.
+	if len(restored) > 0 {
+		if err := validateUploadChapters(uploadEntriesFromABS(restored), item.Media.Duration); err != nil {
+			writeError(w, http.StatusConflict, fmt.Errorf("stored backup no longer fits current audiobook: %w", err))
+			return
+		}
+	}
+	if sameNativeChapters(restored, item.Media.Chapters) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "unchanged"})
+		return
+	}
+	safetyID, err := s.manager.Store().createChapterBackup(itemID, "pre-restore safety backup", item.Media.Chapters)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("write pre-restore backup: %w", err))
+		return
+	}
+	if err := s.config.ABSClient.UpdateChapters(r.Context(), itemID, restored); err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	_ = s.manager.Store().recordChapterAction(itemID, "backup_restored", backup.ID)
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("backup restored, but refresh failed: %w", s.redactConfiguredError(err)))
+		return
+	}
+	detail, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.annotateChapterHygieneDetail(detail)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "restored", "restored_backup_id": backup.ID, "safety_backup_id": safetyID, "detail": detail})
 }

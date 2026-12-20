@@ -96,3 +96,20 @@ func TestIdiomaticActUseIsLowConfidence(t *testing.T) {
 		t.Fatalf("idiomatic usage should not produce candidates: %+v", candidates)
 	}
 }
+
+func TestDetectUsesHeadingPhraseInsteadOfLongSegmentText(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 100, Segments: []transcribe.Segment{
+		{Start: 10, End: 12, Text: "previous narration", Words: []transcribe.Word{{Word: "previous", Start: 10, End: 11}, {Word: "narration", Start: 11, End: 12}}},
+		{Start: 15, End: 40, Text: "Chapter Twelve. The snowman woke in a world he only half remembered.", Words: []transcribe.Word{
+			{Word: "Chapter", Start: 15, End: 15.4}, {Word: "Twelve.", Start: 15.4, End: 15.9},
+			{Word: "The", Start: 16.8, End: 17}, {Word: "snowman", Start: 17, End: 18},
+		}},
+	}}
+	candidates := Detect(transcript)
+	if len(candidates) != 1 {
+		t.Fatalf("candidates = %+v", candidates)
+	}
+	if candidates[0].Title != "Chapter Twelve" || candidates[0].Start != 13.5 {
+		t.Fatalf("long-segment heading candidate wrong: %+v", candidates[0])
+	}
+}

@@ -85,6 +85,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/abs/items/{id}/chapter-lookup/apply", s.handleApplyChapterLookup)
 	mux.HandleFunc("POST /api/abs/items/{id}/chapter-validation", s.handleValidateChapters)
 	mux.HandleFunc("POST /api/abs/items/{id}/chapter-validation/apply", s.handleApplyChapterValidation)
+	mux.HandleFunc("GET /api/abs/items/{id}/chapter-backups", s.handleListChapterBackups)
+	mux.HandleFunc("POST /api/abs/items/{id}/chapter-backups/{backupID}/restore", s.handleRestoreChapterBackup)
 	mux.HandleFunc("POST /api/abs/items/{id}/scan", s.handleABSScanItem)
 	mux.HandleFunc("POST /api/abs/items/{id}/match", s.handleABSMatchItem)
 	mux.HandleFunc("GET /api/abs/items/{id}", s.handleABSItem)

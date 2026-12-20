@@ -38,6 +38,22 @@ func TestObserveHeadingsUsesWordPauses(t *testing.T) {
 	}
 }
 
+func TestObserveHeadingsUsesSameSegmentWordGap(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 20, Segments: []transcribe.Segment{
+		{Start: 0, End: 10, Text: "end of prior sentence. Chapter Nine", Words: []transcribe.Word{
+			{Word: "end", Start: 0, End: .3}, {Word: "sentence.", Start: .4, End: .8},
+			{Word: "Chapter", Start: 3.2, End: 3.7}, {Word: "Nine", Start: 3.7, End: 4.2},
+		}},
+	}}
+	observations := ObserveHeadings(transcript)
+	if len(observations) != 1 {
+		t.Fatalf("observations = %+v", observations)
+	}
+	if observations[0].PauseBefore < 2.3 {
+		t.Fatalf("same-segment word gap was not preserved: %+v", observations[0])
+	}
+}
+
 func TestObserveHeadingsRejectsEmbeddedMention(t *testing.T) {
 	transcript := transcribe.Transcript{Duration: 10, Segments: []transcribe.Segment{
 		{Start: 0, End: 8, Text: "He said chapter twelve was his favorite part of the story.", Words: []transcribe.Word{
@@ -72,5 +88,49 @@ func TestBaselineKeys(t *testing.T) {
 		if key.ordinal != wantOrdinal {
 			t.Fatalf("keyForBaseline(%q) = %+v, want ordinal %d", title, key, wantOrdinal)
 		}
+	}
+}
+
+func TestAlignHeadingsAllowsExactOrdinalProgressiveDrift(t *testing.T) {
+	baseline := []BaselineHeading{
+		{Index: 0, Title: "Chapter 1", Start: 100, End: 1000},
+		{Index: 1, Title: "Chapter 2", Start: 1000, End: 2000},
+		{Index: 2, Title: "Chapter 3", Start: 2000, End: 3000},
+	}
+	observations := []HeadingObservation{
+		{Marker: "chapter", Ordinal: 1, Start: 105, Confidence: .95},
+		{Marker: "chapter", Ordinal: 2, Start: 1150, Confidence: .95},
+		{Marker: "chapter", Ordinal: 3, Start: 2400, Confidence: .95},
+	}
+	matches := AlignHeadings(baseline, observations)
+	if len(matches) != 3 {
+		t.Fatalf("progressive exact ordinal drift should align all chapters: %+v", matches)
+	}
+	if !matches[1].SequenceLocal || !matches[0].SequenceLocal || matches[2].SequenceLocal {
+		t.Fatalf("local drift flags wrong: %+v", matches)
+	}
+}
+
+func TestObserveHeadingsIgnoresStandalonePunctuationTokens(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 15, Segments: []transcribe.Segment{
+		{Start: 0, End: 5, Text: "Chapter 26.", Words: []transcribe.Word{
+			{Word: "Chapter", Start: 0, End: 1}, {Word: "26", Start: 1, End: 2}, {Word: ".", Start: 2, End: 2},
+		}},
+		{Start: 6, End: 8, Text: "Narration", Words: []transcribe.Word{{Word: "Narration", Start: 6, End: 7}}},
+	}}
+	observations := ObserveHeadings(transcript)
+	if len(observations) != 1 || observations[0].PauseAfter < 3.9 || observations[0].Confidence < 0.9 {
+		t.Fatalf("punctuation token distorted heading evidence: %+v", observations)
+	}
+}
+
+func TestObserveHeadingsRejectsCrossSegmentDeterminerContext(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 10, Segments: []transcribe.Segment{
+		{Start: 0, End: 2, Text: "trying to recall the", Words: []transcribe.Word{{Word: "trying", Start: 0, End: .4}, {Word: "the", Start: 1.5, End: 1.8}}},
+		{Start: 3, End: 4, Text: "scene.", Words: []transcribe.Word{{Word: "scene", Start: 3, End: 3.4}, {Word: ".", Start: 3.4, End: 3.5}}},
+		{Start: 6, End: 8, Text: "next", Words: []transcribe.Word{{Word: "next", Start: 6, End: 7}}},
+	}}
+	if observations := ObserveHeadings(transcript); len(observations) != 0 {
+		t.Fatalf("cross-segment narrative object became heading: %+v", observations)
 	}
 }

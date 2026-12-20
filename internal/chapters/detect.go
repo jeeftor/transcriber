@@ -4,10 +4,8 @@
 package chapters
 
 import (
-	"regexp"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/jeeftor/transcriber/internal/transcribe"
@@ -40,42 +38,42 @@ func spokenNumberPattern() string {
 	return `(?:\d+|[ivxlcdm]+|` + tens + `|` + strings.Join(numberTeens, "|") + `|` + units + `)`
 }
 
-// Markers cover both numbered divisions (chapter/part/book/act/scene/section/
-// volume) and the structural front/back matter narrators announce by name
-// (prologue, foreword, afterword, …). Common-word markers like "part" and
-// "act" rely on the confidence scoring — position and segment length — to
-// keep idiomatic uses below the candidate threshold.
-var markerPattern = regexp.MustCompile(`(?i)\b(chapter|part|book|prologue|epilogue|interlude|preface|appendix|foreword|afterword|introduction|conclusion|acknowledgements?|dedication|epigraph|prelude|intermission|act|scene|section|volume)\b(?:[\s:.-]+(` + spokenNumberPattern() + `))?\b`)
-
 // Detect scans transcript segments for likely chapter announcements. End is
 // filled from the next candidate start, or transcript duration for the final
-// candidate. Confidence is intentionally transparent and heuristic.
+// candidate. Detection is backed by the same word/pause observation pipeline
+// used for Audiobookshelf reconciliation, so headings embedded in long narrative
+// segments do not become entire-paragraph titles or imprecise segment-start
+// boundaries merely because Whisper failed to split the audio there.
 func Detect(transcript transcribe.Transcript) []Candidate {
-	candidates := make([]Candidate, 0)
-	for segmentIndex, segment := range transcript.Segments {
-		text := strings.TrimSpace(segment.Text)
-		if text == "" {
+	observations := ObserveHeadings(transcript)
+	candidates := make([]Candidate, 0, len(observations))
+	for index, observation := range observations {
+		// The observation layer intentionally retains weak evidence for
+		// reconciliation display. Standalone detection is stricter because
+		// candidates may be uploaded after only a quick user review.
+		if observation.Confidence < 0.65 {
 			continue
 		}
-		match := markerPattern.FindStringSubmatchIndex(text)
-		if match == nil {
-			continue
+		evidence := []string{"marker:" + observation.Marker}
+		if observation.Ordinal > 0 {
+			evidence = append(evidence, "explicit number")
 		}
-		marker := strings.ToLower(text[match[2]:match[3]])
-		number := ""
-		if match[4] >= 0 {
-			number = strings.ToLower(text[match[4]:match[5]])
+		if observation.PauseBefore >= 0.6 {
+			evidence = append(evidence, "pause before heading")
 		}
-		confidence, evidence := score(text, match[0], match[1], marker, number)
-		if confidence < 0.45 {
-			continue
+		if observation.PauseAfter >= 0.6 {
+			evidence = append(evidence, "pause after heading")
+		}
+		if observation.Synthetic {
+			evidence = append(evidence, "segment-derived timing")
 		}
 		candidates = append(candidates, Candidate{
-			Title:        cleanTitle(text),
-			Start:        segment.Start,
-			SegmentIndex: segmentIndex,
-			Marker:       marker,
-			Confidence:   confidence,
+			Index:        index + 1,
+			Title:        cleanTitle(observation.Text),
+			Start:        ObservationBoundary(observation),
+			SegmentIndex: observation.SegmentIndex,
+			Marker:       observation.Marker,
+			Confidence:   observation.Confidence,
 			Evidence:     evidence,
 		})
 	}
@@ -89,55 +87,6 @@ func Detect(transcript transcribe.Transcript) []Candidate {
 		}
 	}
 	return candidates
-}
-
-func score(text string, matchStart, matchEnd int, marker, number string) (float64, []string) {
-	confidence := 0.35
-	evidence := []string{"marker:" + marker}
-	words := len(strings.Fields(text))
-	if matchStart <= leadingWhitespaceLen(text) {
-		confidence += 0.25
-		evidence = append(evidence, "marker near segment start")
-	}
-	if words <= 10 {
-		confidence += 0.2
-		evidence = append(evidence, "short standalone segment")
-	} else if words <= 20 {
-		confidence += 0.1
-		evidence = append(evidence, "compact segment")
-	}
-	if number != "" {
-		confidence += 0.15
-		evidence = append(evidence, "explicit number:"+number)
-	}
-	switch marker {
-	case "prologue", "epilogue", "interlude", "preface", "appendix",
-		"foreword", "afterword", "introduction", "conclusion",
-		"acknowledgement", "acknowledgements", "dedication", "epigraph",
-		"prelude", "intermission":
-		confidence += 0.1
-		evidence = append(evidence, "structural section marker")
-	}
-	if strings.Contains(strings.ToLower(text), marker+" of") {
-		// "Part of me", "act of kindness": idiomatic uses can sit at a
-		// segment start with few words, so the penalty must outweigh the
-		// position and brevity bonuses combined.
-		confidence -= 0.35
-		evidence = append(evidence, "possible idiomatic use")
-	}
-	if confidence > 0.95 {
-		confidence = 0.95
-	}
-	return confidence, evidence
-}
-
-func leadingWhitespaceLen(text string) int {
-	for index, r := range text {
-		if !unicode.IsSpace(r) {
-			return index
-		}
-	}
-	return len(text)
 }
 
 func cleanTitle(text string) string {

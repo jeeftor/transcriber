@@ -74,19 +74,36 @@ func absChapterBoundaries(entries []abs.Chapter) []chapters.ChapterBoundary {
 }
 
 func absAudioBoundaries(files []abs.AudioFile) []chapters.AudioFileBoundary {
-	boundaries := make([]chapters.AudioFileBoundary, 0, len(files))
+	playable := make([]abs.AudioFile, 0, len(files))
 	for _, file := range files {
 		if file.Exclude || file.Invalid {
 			continue
 		}
+		playable = append(playable, file)
+	}
+	sort.SliceStable(playable, func(i, j int) bool {
+		leftIndexed, rightIndexed := playable[i].Index > 0, playable[j].Index > 0
+		switch {
+		case leftIndexed && rightIndexed && playable[i].Index != playable[j].Index:
+			return playable[i].Index < playable[j].Index
+		case leftIndexed != rightIndexed:
+			return leftIndexed
+		default:
+			return naturalLess(playable[i].Metadata.Filename, playable[j].Metadata.Filename)
+		}
+	})
+	boundaries := make([]chapters.AudioFileBoundary, 0, len(playable))
+	for _, file := range playable {
 		boundaries = append(boundaries, chapters.AudioFileBoundary{Filename: file.Metadata.Filename, Duration: file.Duration})
 	}
-	sort.SliceStable(boundaries, func(i, j int) bool { return naturalLess(boundaries[i].Filename, boundaries[j].Filename) })
 	return boundaries
 }
 
 func absNativeChapters(entries []abs.Chapter) []abs.Chapter {
-	out := append([]abs.Chapter(nil), entries...)
+	// Preserve a non-nil empty slice: Audiobookshelf treats a JSON null chapter
+	// payload as invalid, while an empty array is the meaningful "clear
+	// chapters" state used when restoring pre-enrichment backups.
+	out := append([]abs.Chapter{}, entries...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	for i := range out {
 		out[i].ID = i
@@ -206,11 +223,14 @@ func scanChapterHygieneRows(rows *sql.Rows) ([]ChapterHygieneItem, error) {
 		var excluded int
 		var lookupChecked, validationChecked, lastActionAt sql.NullInt64
 		var updatedAt sql.NullInt64
+		var duration, lookupRuntime sql.NullFloat64
+		var audioFiles, chapterCount, lookupChapterCount sql.NullInt64
+		var lookupAccurate sql.NullBool
 		if err := rows.Scan(
 			&item.ItemID, &item.LibraryID, &libraryName, &title, &author, &coverage, &excluded,
-			&asin, &isbn, &item.Duration, &item.AudioFiles, &item.ChapterCount, &kind, &fingerprint,
-			&lookupStatus, &lookupChecked, &item.LookupChapterCount, &item.LookupIsAccurate,
-			&item.LookupRuntimeSeconds, &lookupError,
+			&asin, &isbn, &duration, &audioFiles, &chapterCount, &kind, &fingerprint,
+			&lookupStatus, &lookupChecked, &lookupChapterCount, &lookupAccurate,
+			&lookupRuntime, &lookupError,
 			&validationStatus, &validationChecked, &validationJobID, &validationSummary,
 			&lastAction, &lastActionAt, &lastBackupID, &updatedAt,
 		); err != nil {
@@ -221,6 +241,12 @@ func scanChapterHygieneRows(rows *sql.Rows) ([]ChapterHygieneItem, error) {
 		item.Author = author.String
 		item.Coverage = coverage.String
 		item.Excluded = excluded != 0
+		item.Duration = duration.Float64
+		item.AudioFiles = int(audioFiles.Int64)
+		item.ChapterCount = int(chapterCount.Int64)
+		item.LookupChapterCount = int(lookupChapterCount.Int64)
+		item.LookupIsAccurate = lookupAccurate.Bool
+		item.LookupRuntimeSeconds = lookupRuntime.Float64
 		item.ASIN = asin.String
 		item.ISBN = isbn.String
 		item.ChapterKind = kind.String
@@ -266,6 +292,7 @@ func (s *Store) ListChapterHygiene(filter, libraryID string) ([]ChapterHygieneIt
 			c.last_action, c.last_action_at, c.last_backup_id, c.updated_at
 		FROM inventory_items i
 		LEFT JOIN chapter_hygiene_items c ON c.item_id=i.item_id
+		WHERE COALESCE(i.coverage, '') != 'unsupported'
 		ORDER BY i.author, i.title`)
 	if err != nil {
 		return nil, ChapterHygieneSummary{}, err
@@ -419,9 +446,9 @@ func (s *Store) GetChapterHygieneDetail(itemID string) (*ChapterHygieneDetail, e
 	detail := &ChapterHygieneDetail{Item: item, Chapters: []abs.Chapter{}}
 
 	var chaptersJSON, lookupJSON, validationJSON sql.NullString
-	var validationFingerprint sql.NullString
+	var currentFingerprint sql.NullString
 	if err := s.db.QueryRow(`SELECT chapters_json, lookup_chapters_json, validation_json, chapter_fingerprint FROM chapter_hygiene_items WHERE item_id=?`, itemID).
-		Scan(&chaptersJSON, &lookupJSON, &validationJSON, &validationFingerprint); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		Scan(&chaptersJSON, &lookupJSON, &validationJSON, &currentFingerprint); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if chaptersJSON.Valid && chaptersJSON.String != "" {
@@ -447,9 +474,15 @@ func (s *Store) GetChapterHygieneDetail(itemID string) (*ChapterHygieneDetail, e
 		detail.Validation = json.RawMessage(validationJSON.String)
 		var validation struct {
 			BaselineFingerprint string `json:"baseline_fingerprint"`
+			BaselineSource      string `json:"baseline_source"`
 		}
-		if err := json.Unmarshal([]byte(validationJSON.String), &validation); err == nil {
-			detail.ValidationStale = validation.BaselineFingerprint != "" && validation.BaselineFingerprint != item.ChapterFingerprint
+		if err := json.Unmarshal([]byte(validationJSON.String), &validation); err == nil && validation.BaselineFingerprint != "" {
+			switch validation.BaselineSource {
+			case "lookup":
+				detail.ValidationStale = validationFingerprint(detail.LookupChapters) != validation.BaselineFingerprint
+			default:
+				detail.ValidationStale = validation.BaselineFingerprint != item.ChapterFingerprint
+			}
 		}
 	}
 	backupRows, err := s.db.Query(`SELECT id FROM chapter_backups WHERE item_id=? ORDER BY created_at DESC LIMIT 5`, itemID)
@@ -502,6 +535,55 @@ func (s *Store) createChapterBackup(itemID, reason string, entries []abs.Chapter
 	_, err = s.db.Exec(`INSERT INTO chapter_backups(id, item_id, created_at, reason, chapters_json) VALUES(?,?,?,?,?)`,
 		id, itemID, time.Now().Unix(), reason, string(data))
 	return id, err
+}
+
+// ChapterBackup is a browser-safe backup record. Chapter arrays are small
+// enough to return in the detail endpoint and are required for meaningful
+// review before restore.
+type ChapterBackup struct {
+	ID        string        `json:"id"`
+	ItemID    string        `json:"item_id"`
+	CreatedAt time.Time     `json:"created_at"`
+	Reason    string        `json:"reason"`
+	Chapters  []abs.Chapter `json:"chapters"`
+}
+
+func scanChapterBackup(row interface{ Scan(...any) error }) (*ChapterBackup, error) {
+	var backup ChapterBackup
+	var created int64
+	var chapterJSON string
+	if err := row.Scan(&backup.ID, &backup.ItemID, &created, &backup.Reason, &chapterJSON); err != nil {
+		return nil, err
+	}
+	backup.CreatedAt = time.Unix(created, 0)
+	if err := json.Unmarshal([]byte(chapterJSON), &backup.Chapters); err != nil {
+		return nil, fmt.Errorf("decode chapter backup: %w", err)
+	}
+	return &backup, nil
+}
+
+func (s *Store) ListChapterBackups(itemID string, limit int) ([]ChapterBackup, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := s.db.Query(`SELECT id,item_id,created_at,reason,chapters_json FROM chapter_backups WHERE item_id=? ORDER BY created_at DESC LIMIT ?`, itemID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	backups := make([]ChapterBackup, 0)
+	for rows.Next() {
+		backup, err := scanChapterBackup(rows)
+		if err != nil {
+			return nil, err
+		}
+		backups = append(backups, *backup)
+	}
+	return backups, rows.Err()
+}
+
+func (s *Store) GetChapterBackup(itemID, backupID string) (*ChapterBackup, error) {
+	return scanChapterBackup(s.db.QueryRow(`SELECT id,item_id,created_at,reason,chapters_json FROM chapter_backups WHERE item_id=? AND id=?`, itemID, backupID))
 }
 
 func (s *Store) recordChapterAction(itemID, action, backupID string) error {
