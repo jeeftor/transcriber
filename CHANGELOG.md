@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 - Bound chapter backup growth: the retention janitor now keeps the newest 25 backups per book by default (`retention.chapter_backup_keep`, zero keeps everything) and drops backups for books that no longer exist in the library — previously every backup lived forever, including unreachable ones for removed books. Orphan pruning never runs on an empty inventory, so a failed or never-completed scan cannot masquerade as mass removal.
 
