@@ -59,8 +59,9 @@ type AutomationFileConfig struct {
 // Zero values disable cleanup entirely; transcripts and metadata are never
 // eligible for deletion regardless of configuration.
 type RetentionFileConfig struct {
-	InputKeepDays int `yaml:"input_keep_days" json:"input_keep_days"`
-	ChunkKeepDays int `yaml:"chunk_keep_days" json:"chunk_keep_days"`
+	InputKeepDays     int `yaml:"input_keep_days" json:"input_keep_days"`
+	ChunkKeepDays     int `yaml:"chunk_keep_days" json:"chunk_keep_days"`
+	ChapterBackupKeep int `yaml:"chapter_backup_keep" json:"chapter_backup_keep"`
 }
 
 type ServerFileConfig struct {
@@ -142,6 +143,7 @@ var fieldDefs = []fieldDef{
 	{Path: "automation.auto_publish", Section: "Nightly automation", Label: "Auto-publish sidecars", Type: "bool", Env: []string{"AUTOMATION_AUTO_PUBLISH"}, Help: "Automatically publish VTT/SRT sidecars for automation-completed jobs. Never overwrites existing sidecars; requires validated library roots."},
 	{Path: "retention.input_keep_days", Section: "Artifact retention", Label: "Keep downloaded audio (days)", Type: "int", Env: []string{"RETENTION_INPUT_KEEP_DAYS"}, Help: "Expire downloaded Audiobookshelf audio this many days after the job finishes. Zero keeps downloads forever. Uploaded originals are retained."},
 	{Path: "retention.chunk_keep_days", Section: "Artifact retention", Label: "Keep extracted chunks (days)", Type: "int", Env: []string{"RETENTION_CHUNK_KEEP_DAYS"}, Help: "Delete extracted chunk WAVs this many days after a job reaches a terminal state. Zero keeps chunks forever. Transcripts, corrections, and chapters are never deleted."},
+	{Path: "retention.chapter_backup_keep", Section: "Artifact retention", Label: "Chapter backups per book", Type: "int", Env: []string{"RETENTION_CHAPTER_BACKUP_KEEP"}, Help: "Newest chapter backups retained per book. Older backups are pruned hourly, and backups for books removed from the library are dropped once the library scan confirms the removal. Zero keeps every backup forever."},
 	{Path: "audiobookshelf.server", Section: "Audiobookshelf", Label: "Audiobookshelf server", Type: "string", Env: []string{"ABS_SERVER", "AUDIOBOOKSHELF_URL"}, Help: "Audiobookshelf base URL. Leave empty to disable integration."},
 	{Path: "audiobookshelf.api_key", Section: "Audiobookshelf", Label: "Audiobookshelf API key", Type: "secret", Env: []string{"ABS_API_KEY", "AUDIOBOOKSHELF_API_KEY"}, Secret: true, Help: "Audiobookshelf API token. Values are write-only in this interface."},
 	{Path: "audiobookshelf.library_roots", Section: "Audiobookshelf", Label: "Library roots", Type: "stringList", Env: []string{"ABS_LIBRARY_ROOTS"}, Help: "Comma-separated local/container library roots permitted for direct reads and sidecar publishing."},
