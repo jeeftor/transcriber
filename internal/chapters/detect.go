@@ -25,7 +25,27 @@ type Candidate struct {
 	Evidence     []string `json:"evidence"`
 }
 
-var markerPattern = regexp.MustCompile(`(?i)\b(chapter|part|book|prologue|epilogue|interlude|preface|appendix)\b(?:[\s:.-]+((?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)))?\b`)
+// Spoken chapter numbers reach well past twenty in real audiobooks, so the
+// word forms are generated rather than listed: units, teens, and tens with
+// an optional hyphenated or spaced unit suffix ("twenty-one", "thirty four").
+var (
+	numberUnits = []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
+	numberTeens = []string{"ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"}
+	numberTens  = []string{"twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"}
+)
+
+func spokenNumberPattern() string {
+	units := strings.Join(numberUnits, "|")
+	tens := "(?:" + strings.Join(numberTens, "|") + `)(?:[- ](?:` + units + `))?`
+	return `(?:\d+|[ivxlcdm]+|` + tens + `|` + strings.Join(numberTeens, "|") + `|` + units + `)`
+}
+
+// Markers cover both numbered divisions (chapter/part/book/act/scene/section/
+// volume) and the structural front/back matter narrators announce by name
+// (prologue, foreword, afterword, …). Common-word markers like "part" and
+// "act" rely on the confidence scoring — position and segment length — to
+// keep idiomatic uses below the candidate threshold.
+var markerPattern = regexp.MustCompile(`(?i)\b(chapter|part|book|prologue|epilogue|interlude|preface|appendix|foreword|afterword|introduction|conclusion|acknowledgements?|dedication|epigraph|prelude|intermission|act|scene|section|volume)\b(?:[\s:.-]+(` + spokenNumberPattern() + `))?\b`)
 
 // Detect scans transcript segments for likely chapter announcements. End is
 // filled from the next candidate start, or transcript duration for the final
@@ -91,12 +111,18 @@ func score(text string, matchStart, matchEnd int, marker, number string) (float6
 		evidence = append(evidence, "explicit number:"+number)
 	}
 	switch marker {
-	case "prologue", "epilogue", "interlude", "preface", "appendix":
+	case "prologue", "epilogue", "interlude", "preface", "appendix",
+		"foreword", "afterword", "introduction", "conclusion",
+		"acknowledgement", "acknowledgements", "dedication", "epigraph",
+		"prelude", "intermission":
 		confidence += 0.1
 		evidence = append(evidence, "structural section marker")
 	}
-	if strings.Contains(strings.ToLower(text), "chapter of") || strings.Contains(strings.ToLower(text), "part of") {
-		confidence -= 0.2
+	if strings.Contains(strings.ToLower(text), marker+" of") {
+		// "Part of me", "act of kindness": idiomatic uses can sit at a
+		// segment start with few words, so the penalty must outweigh the
+		// position and brevity bonuses combined.
+		confidence -= 0.35
 		evidence = append(evidence, "possible idiomatic use")
 	}
 	if confidence > 0.95 {

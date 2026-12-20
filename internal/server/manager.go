@@ -390,6 +390,7 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 		}
 		var part transcribe.Transcript
 		var raw []byte
+		var transcribeSeconds float64
 		reused := false
 		if err == nil {
 			part, raw, reused = m.tryReusePartArtifact(id, index, before)
@@ -419,22 +420,25 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 					j.Message = fmt.Sprintf("transcribing file %d of %d on %s: %s", index+1, len(j.Files), backend.Name, prepared.Name)
 					appendJobEvent(j, "transcribe", fmt.Sprintf("sent %.1f MB to %s using %s; waiting for backend response", float64(prepared.Size)/(1024*1024), backend.Name, job.Model), index+1, prepared.Name)
 				})
-				transcribeStarted := time.Now()
 				acquired, release, acquireErr := m.pool.Acquire(fileCtx)
 				if acquireErr != nil {
 					err = acquireErr
 				} else {
 					backend = acquired
+					// Measure pure backend time (excluding pool-slot wait) so
+					// the recorded duration feeds honest throughput estimates.
+					transcribeStarted := time.Now()
 					part, raw, err = backend.Client.TranscribeFile(fileCtx, prepared.Path, displayName, job.Model)
 					release()
 					if err == nil {
+						transcribeSeconds = time.Since(transcribeStarted).Seconds()
 						m.pool.RecordSuccess(backend.ID, part.Duration)
 					} else {
 						m.pool.RecordFailure(backend.ID, err)
 					}
 				}
 				if err == nil {
-					m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Since(transcribeStarted).Round(time.Second)), index+1, prepared.Name)
+					m.addJobEvent(id, "transcribe", fmt.Sprintf("backend returned %d segments covering %s in %s", len(part.Segments), formatSeconds(part.Duration), time.Duration(transcribeSeconds*float64(time.Second)).Round(time.Second)), index+1, prepared.Name)
 				}
 			}
 			if err == nil {
@@ -486,6 +490,11 @@ func (m *Manager) process(ctx context.Context, id string, workerNumber int) {
 			j.Files[index].Status = StatusComplete
 			j.Files[index].Duration = part.Duration
 			j.Files[index].SegmentCount = len(part.Segments)
+			if transcribeSeconds > 0 {
+				// Chunked files accumulate per-chunk timing incrementally
+				// instead; only the whole-file path sets it here.
+				j.Files[index].TranscribeSeconds = transcribeSeconds
+			}
 			j.CompletedFiles = index + 1
 			j.Message = fmt.Sprintf("finished file %d of %d", index+1, len(j.Files))
 		})

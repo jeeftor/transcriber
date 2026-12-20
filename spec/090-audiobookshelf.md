@@ -35,6 +35,8 @@ Credentials are server-side secrets and never exposed through browser API respon
 
 When you select an Audiobookshelf book, Transcriber shows its cover when available. For audiobooks it also searches the other visible book libraries for an ebook-only EPUB with matching title and author metadata. The lookup runs live without a coverage scan. A unique highest-scoring match shows the title and library. Equally ranked matches and lookup failures are shown separately from a search that found no match. The lookup is read-only.
 
+Pairing is also reachable from the job detail pipeline for Audiobookshelf-linked jobs, where the pairing step mirrors the correction source precedence (manual pair, attached EPUB, automatic pair) and feeds corrections staleness detection.
+
 ## ABS-2: Audio acquisition — implemented
 
 Two modes are supported:

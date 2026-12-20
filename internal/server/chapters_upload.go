@@ -153,6 +153,11 @@ func (s *Server) handleUploadChapters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.manager.addJobEvent(job.ID, "chapters", fmt.Sprintf("uploaded %d reviewed chapters to Audiobookshelf", len(chapters)), 0, "")
+	uploadedAt := time.Now()
+	_ = s.manager.Store().Update(job.ID, func(j *Job) {
+		j.ChaptersUploadedAt = &uploadedAt
+		j.ChaptersUploadedCount = len(chapters)
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "uploaded", "chapters": len(chapters)})
 }
 

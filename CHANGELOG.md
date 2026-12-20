@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- Reorganize the job detail around a book pipeline card: transcription, EPUB pairing, corrections, chapters, and sidecar publishing each show their state, last-completed time, and actions in one place. EPUB pairing is now reachable from the job detail, corrections warn when the pairing changed since they ran, and detail sections follow lifecycle order.
+- Preview chapter boundaries by ear: each review row can play the audio around its candidate start, and exact-evidence chapters show whether the transcript's spoken announcements corroborate nearby.
+- Detect more spoken structure: acts, scenes, sections, volumes, foreword/afterword/introduction/conclusion, acknowledgements, dedication, epigraph, prelude, intermission, and compound chapter numbers past twenty.
+- Estimate running jobs with measured per-file backend throughput, including intra-file progress for non-chunked files. Chapter uploads record durable done-state on the job.
+- Fold long correction and chapter lists behind expandable summaries.
+
 ## 0.14.6
 
 - Show where EPUB vocabulary corrections changed transcript cues in the job's Activity log, with a timeline and before-and-after examples.

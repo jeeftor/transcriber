@@ -54,3 +54,45 @@ func TestIdiomaticChapterUseIsLowConfidence(t *testing.T) {
 		t.Fatalf("idiomatic usage should not produce candidates: %+v", candidates)
 	}
 }
+
+func TestDetectFrontBackMatterAndCompoundNumbers(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 200, Segments: []transcribe.Segment{
+		{Start: 0, End: 1, Text: "Foreword"},
+		{Start: 10, End: 11, Text: "Chapter Twenty-One"},
+		{Start: 100, End: 101, Text: "Chapter thirty four"},
+		{Start: 180, End: 181, Text: "Afterword"},
+		{Start: 190, End: 191, Text: "Acknowledgements"},
+	}}
+	candidates := Detect(transcript)
+	if len(candidates) != 5 {
+		t.Fatalf("candidate count = %d: %+v", len(candidates), candidates)
+	}
+	for _, candidate := range candidates {
+		if candidate.Confidence < 0.45 {
+			t.Fatalf("unexpected low-confidence candidate: %+v", candidate)
+		}
+	}
+	if candidates[1].Evidence == nil {
+		t.Fatalf("compound number should carry evidence: %+v", candidates[1])
+	}
+}
+
+func TestActAndSceneMarkers(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 100, Segments: []transcribe.Segment{
+		{Start: 0, End: 2, Text: "Act One"},
+		{Start: 50, End: 52, Text: "Scene Three"},
+	}}
+	candidates := Detect(transcript)
+	if len(candidates) != 2 {
+		t.Fatalf("candidate count = %d: %+v", len(candidates), candidates)
+	}
+}
+
+func TestIdiomaticActUseIsLowConfidence(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 10, Segments: []transcribe.Segment{
+		{Start: 0, End: 5, Text: "act of kindness was all she had left in this world"},
+	}}
+	if candidates := Detect(transcript); len(candidates) != 0 {
+		t.Fatalf("idiomatic usage should not produce candidates: %+v", candidates)
+	}
+}

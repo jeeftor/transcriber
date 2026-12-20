@@ -39,6 +39,11 @@ type AudioFile struct {
 	PublishedFormats []string         `json:"published_formats,omitempty"`
 	PublishError     string           `json:"publish_error,omitempty"`
 	PublishedAt      *time.Time       `json:"published_at,omitempty"`
+	// TranscribeSeconds is measured backend wall time spent transcribing
+	// this file (summed across chunks for chunked files). It is zero for
+	// files reused from a previous attempt, and partial while a chunked
+	// file is still running, so consumers can measure throughput mid-job.
+	TranscribeSeconds float64 `json:"transcribe_seconds,omitempty"`
 }
 
 // AudioFileSource describes a remote source that can be materialized into the
@@ -99,6 +104,11 @@ type Job struct {
 	ChapterCount        int    `json:"chapter_count,omitempty"`
 	ChapterSource       string `json:"chapter_source,omitempty"`
 	CorrectionCount     int    `json:"correction_count,omitempty"`
+	// ChaptersUploadedAt/ChaptersUploadedCount record the last successful
+	// chapter upload to Audiobookshelf so the UI can show durable done-state
+	// without parsing event text.
+	ChaptersUploadedAt    *time.Time `json:"chapters_uploaded_at,omitempty"`
+	ChaptersUploadedCount int        `json:"chapters_uploaded_count,omitempty"`
 }
 
 // SilenceScan reports the decoded position in the input file being scanned.
@@ -278,6 +288,10 @@ func copyJob(job *Job) Job {
 	if copy.CompletedAt != nil {
 		completedAt := *copy.CompletedAt
 		copy.CompletedAt = &completedAt
+	}
+	if copy.ChaptersUploadedAt != nil {
+		uploadedAt := *copy.ChaptersUploadedAt
+		copy.ChaptersUploadedAt = &uploadedAt
 	}
 	copy.Files = append([]AudioFile(nil), job.Files...)
 	copy.Events = append([]JobEvent(nil), job.Events...)

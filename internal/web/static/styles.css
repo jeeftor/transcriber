@@ -206,6 +206,12 @@ button.ghost {
 }
 .upload-status { min-height: 1.25rem; margin-top: .6rem; color: var(--muted); font-size: .88rem; }
 .upload-status.error { color: var(--bad); }
+.publish-results { margin: .4rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .82rem; }
+.publish-results li { margin: .15rem 0; word-break: break-word; }
+.publish-result { font-weight: 600; }
+.publish-result.published { color: var(--good); }
+.publish-result.skipped { color: var(--warn); }
+.publish-result.failed { color: var(--bad); }
 
 .selected-files { display: grid; gap: .4rem; margin-bottom: .8rem; color: var(--muted); font-size: .87rem; }
 .selected-files .file-row, .files-list .file-row {
@@ -855,4 +861,97 @@ button.pair-button {
   color: #7d8ea8;
   font-size: 12px;
   padding: 14px;
+}
+
+/* Pipeline card: one row per post-transcription step, each carrying state,
+   last-completed-at summary, and the actions available now. */
+.pipeline-panel {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  padding: 12px 14px;
+}
+.pipeline-panel .section-heading { margin-bottom: 8px; }
+.pipeline-panel .section-heading h3 { margin: 0; }
+.pipeline-rows {
+  display: flex;
+  flex-direction: column;
+}
+.pipeline-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid #1d2432;
+}
+.pipeline-row:first-child { border-top: none; padding-top: 2px; }
+.pipeline-pill {
+  flex: 0 0 auto;
+  min-width: 5.2rem;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.pill-done { background: #143321; color: #7fc9a0; }
+.pill-pending { background: #3a3020; color: #e0c48a; }
+.pill-active { background: #1c2c44; color: #8ab4e0; }
+.pill-bad { background: #3a1f24; color: #e0909a; }
+.pill-muted { background: #262a33; color: #8d97a8; }
+.pipeline-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pipeline-body strong { font-size: .92rem; }
+.pipeline-summary {
+  color: var(--muted);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.pipeline-feedback {
+  font-size: .8rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.pipeline-feedback .pipeline-error, .pipeline-error { color: var(--bad); }
+.pipeline-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pipeline-actions .publish-overwrite {
+  font-size: .78rem;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pipeline-actions button { font-size: .8rem; }
+
+/* Chapter boundary preview + corroboration */
+.chapter-preview.playing {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+.chapter-corroboration {
+  font-size: 11px;
+  color: #7d8ea8;
+  white-space: nowrap;
+}
+.chapter-corroboration.corroborated { color: #7fc9a0; }
+
+@media (max-width: 720px) {
+  .pipeline-row { flex-wrap: wrap; }
+  .pipeline-actions { width: 100%; justify-content: flex-start; }
+  .chapter-corroboration { display: none; }
 }
