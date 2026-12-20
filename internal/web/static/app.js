@@ -223,7 +223,7 @@ function formatTime(seconds) {
 
 function formatDate(value) {
   if (!value) return '—';
-  return new Date(value).toLocaleString();
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function formatClock(value) {
@@ -570,12 +570,14 @@ function pipelineButton(action, label, { primary = false, disabled = false } = {
   return `<button type="button" class="${primary ? 'primary' : 'ghost'}" data-pipeline-action="${action}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
 }
 
-function pipelineRowHtml(row) {
+function pipelineRowHtml(row, index) {
+  const kind = /pill-(\w+)/.exec(row.pill)?.[1] || 'muted';
+  const marker = kind === 'done' ? '✓' : String(index + 1);
   return `
     <div class="pipeline-row" data-step="${row.id}">
-      ${row.pill}
+      <div class="pipeline-marker marker-${kind}" aria-hidden="true">${marker}</div>
       <div class="pipeline-body">
-        <strong>${escapeHtml(row.label)}</strong>
+        <div class="pipeline-title-row"><strong>${escapeHtml(row.label)}</strong>${row.pill}</div>
         <span class="pipeline-summary">${row.summary}</span>
         ${row.feedback ? `<div class="pipeline-feedback">${row.feedback}</div>` : ''}
       </div>
@@ -589,6 +591,16 @@ function renderPipeline(job) {
   const complete = job.status === 'complete';
   const active = job.status === 'queued' || job.status === 'running';
   const absLinked = Boolean(job.abs?.item_id);
+
+  // Exactly one bright primary button per card, on the first incomplete
+  // actionable step in pipeline order: visual weight follows the next thing
+  // the operator should do, and a finished pipeline goes quiet.
+  let primaryClaimed = false;
+  const claimPrimary = (done, actionable) => {
+    if (primaryClaimed || done || !actionable) return false;
+    primaryClaimed = true;
+    return true;
+  };
 
   // 1. Transcription — lifecycle actions live here now.
   {
@@ -637,7 +649,9 @@ function renderPipeline(job) {
         pill = pipelinePill('no ebook', 'pending');
         summary = 'pair an EPUB to enable vocabulary correction';
     }
-    const actions = [pipelineButton('pair', pairing.state === 'none' ? 'pair EPUB…' : 'change EPUB', { disabled: pairing.state === 'loading' })];
+    const paired = pairing.state === 'manual' || pairing.state === 'attached' || pairing.state === 'auto';
+    const actionable = complete && !paired && pairing.state !== 'loading' && pairing.state !== 'unavailable';
+    const actions = [pipelineButton('pair', pairing.state === 'none' ? 'pair EPUB…' : 'change EPUB', { primary: claimPrimary(paired, actionable), disabled: pairing.state === 'loading' })];
     rows.push({ id: 'pairing', label: 'EPUB pairing', pill, summary, actions });
   }
 
@@ -663,7 +677,7 @@ function renderPipeline(job) {
         pill = pipelinePill('done', 'done');
         summary = `${artifact.total_replacements || 0} replacements · ${escapeHtml(artifact.ebook_title || 'unknown ebook')}${artifact.corrected_at ? ` · ${formatDate(artifact.corrected_at)}` : ''}`;
       }
-      actions.push(pipelineButton('run-correction', stale ? 're-run correction' : 'run correction'));
+      actions.push(pipelineButton('run-correction', stale ? 're-run correction' : 'run correction', { primary: stale && claimPrimary(false, Boolean(pairing.effectiveSourceId)) }));
       actions.push(pipelineButton('details-corrections', 'details'));
     } else if (job.correction_count) {
       pill = pipelinePill('done', 'done');
@@ -678,7 +692,7 @@ function renderPipeline(job) {
     } else {
       pill = pipelinePill('not run', 'pending');
       summary = 'vocabulary not yet corrected against the ebook';
-      actions.push(pipelineButton('run-correction', 'run correction'));
+      actions.push(pipelineButton('run-correction', 'run correction', { primary: claimPrimary(false, true) }));
     }
     rows.push({ id: 'corrections', label: 'EPUB corrections', pill, summary, actions });
   }
@@ -697,15 +711,19 @@ function renderPipeline(job) {
       if (job.chapter_count) actions.push(pipelineButton('details-chapters', 'review'));
       actions.push(pipelineButton('detect-chapters', 're-detect'));
     } else if (job.chapter_count) {
-      pill = pipelinePill('detected', 'done');
+      // Detection alone is terminal for manual jobs; ABS jobs still owe the
+      // upload, so their pill stays in the in-progress hue.
+      const uploadPending = absLinked;
+      pill = pipelinePill('detected', uploadPending ? 'pending' : 'done');
       const sources = { cue: 'cue sheet', embedded: 'embedded metadata', transcript: 'transcript heuristics' };
       summary = `${job.chapter_count} candidates · ${sources[job.chapter_source] || job.chapter_source || 'unknown source'} — review before upload`;
       actions.push(pipelineButton('details-chapters', 'review'));
+      if (uploadPending) actions.push(pipelineButton('upload-chapters', 'upload', { primary: claimPrimary(false, true) }));
       actions.push(pipelineButton('detect-chapters', 're-detect'));
     } else {
       pill = pipelinePill('not detected', 'pending');
       summary = 'no chapter candidates yet';
-      actions.push(pipelineButton('detect-chapters', 'detect chapters'));
+      actions.push(pipelineButton('detect-chapters', 'detect chapters', { primary: claimPrimary(false, complete) }));
     }
     rows.push({ id: 'chapters', label: 'Chapters', pill, summary, actions });
   }
@@ -735,7 +753,9 @@ function renderPipeline(job) {
     }
     if (!waiting) {
       const overwrite = state.pipeline.publishOverwrite ? ' checked' : '';
-      actions.push(pipelineButton('publish', 'publish sidecars', { primary: true, disabled: state.pipeline.publishing }));
+      const publishDone = published.length > 0 && published.length + skipped.length >= files.length;
+      const actionable = files.length > 0 && !publishDone;
+      actions.push(pipelineButton('publish', 'publish sidecars', { primary: claimPrimary(publishDone, actionable), disabled: state.pipeline.publishing }));
       actions.push(`<label class="publish-overwrite"><input type="checkbox" data-pipeline-overwrite${overwrite}> overwrite</label>`);
     }
     rows.push({
@@ -748,7 +768,7 @@ function renderPipeline(job) {
     });
   }
 
-  const html = rows.map(pipelineRowHtml).join('');
+  const html = rows.map((row, index) => pipelineRowHtml(row, index)).join('');
   el.pipelineRows.innerHTML = html;
   const done = (html.match(/pill-done/g) || []).length;
   el.pipelineMeta.textContent = done > 0 ? `${done} of ${rows.length} steps complete` : '';
@@ -1952,7 +1972,7 @@ async function renderDetail(job) {
   updateDetailProgressBar(job);
   state.detailJobId = job.id;
   el.statDuration.textContent = formatDuration(job.duration);
-  el.statSegments.textContent = job.segment_count || '—';
+  el.statSegments.textContent = job.segment_count ? job.segment_count.toLocaleString() : '—';
   el.statFiles.textContent = `${job.completed_files || 0}/${job.files?.length || 0}`;
   el.statModel.textContent = job.model || '—';
   el.statBackend.textContent = job.backend_name || '—';
@@ -2513,6 +2533,7 @@ function wireEvents() {
       case 'publish': publishJob(job); break;
       case 'run-correction': runCorrection(job); break;
       case 'detect-chapters': detectChapters(job); break;
+      case 'upload-chapters': uploadChapters(job); break;
       case 'pair': openJobPairPicker(job); break;
       case 'details-corrections':
         state.correctionsExpanded = true;

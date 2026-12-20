@@ -651,8 +651,10 @@ button.segment.active time { color: var(--good); }
   font-size: 12px;
   min-width: 62px;
 }
-.chapter-title-input {
+input[type="text"].chapter-title-input {
   flex: 1;
+  width: auto;
+  min-width: 0;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -709,8 +711,9 @@ button.segment.active time { color: var(--good); }
 }
 .correction-more { color: #7d8ea8; justify-content: center; }
 
-.chapter-time-input {
+input[type="text"].chapter-time-input {
   width: 84px;
+  flex: 0 0 auto;
   background: #10151f;
   border: 1px solid #1d2432;
   border-radius: 6px;
@@ -877,24 +880,82 @@ button.pair-button {
 .pipeline-rows {
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+/* The sequence thread: one continuous line behind the step markers, so the
+   rows read as an ordered pipeline rather than an undifferentiated list. */
+.pipeline-rows::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: var(--border);
 }
 .pipeline-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "marker body actions";
+  align-items: center;
+  column-gap: 10px;
   padding: 9px 0;
   border-top: 1px solid #1d2432;
 }
 .pipeline-row:first-child { border-top: none; padding-top: 2px; }
+.pipeline-marker { grid-area: marker; }
+.pipeline-body { grid-area: body; }
+.pipeline-actions { grid-area: actions; }
+.pipeline-marker {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: .72rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1.5px solid var(--border);
+  position: relative;
+  z-index: 1;
+}
+.pipeline-marker.marker-done {
+  color: var(--good);
+  border-color: rgba(72,199,142,.55);
+  background: #143321;
+}
+.pipeline-marker.marker-active {
+  color: var(--accent-strong);
+  border-color: rgba(122,162,255,.65);
+  background: #1c2c44;
+  animation: marker-pulse 2s ease-in-out infinite;
+}
+.pipeline-marker.marker-bad {
+  color: var(--bad);
+  border-color: rgba(255,107,122,.55);
+  background: #3a1f24;
+}
+@keyframes marker-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(122,162,255,.35); }
+  50% { box-shadow: 0 0 0 5px rgba(122,162,255,0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-marker.marker-active { animation: none; }
+}
 .pipeline-pill {
   flex: 0 0 auto;
-  min-width: 5.2rem;
-  text-align: center;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10.5px;
   white-space: nowrap;
-  margin-top: 2px;
+}
+.pipeline-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .pill-done { background: #143321; color: #7fc9a0; }
 .pill-pending { background: #3a3020; color: #e0c48a; }
@@ -921,7 +982,6 @@ button.pair-button {
 }
 .pipeline-feedback .pipeline-error, .pipeline-error { color: var(--bad); }
 .pipeline-actions {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -939,6 +999,28 @@ button.pair-button {
 .pipeline-actions button { font-size: .8rem; }
 
 /* Chapter boundary preview + corroboration */
+button.chapter-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  font-size: .74rem;
+}
+button.chapter-preview::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 7px solid currentColor;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+}
+button.chapter-preview.playing::before {
+  border: 0;
+  width: 7px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 1px;
+}
 .chapter-preview.playing {
   color: var(--accent-strong);
   border-color: var(--accent);
@@ -951,7 +1033,13 @@ button.pair-button {
 .chapter-corroboration.corroborated { color: #7fc9a0; }
 
 @media (max-width: 720px) {
-  .pipeline-row { flex-wrap: wrap; }
-  .pipeline-actions { width: 100%; justify-content: flex-start; }
+  .pipeline-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "marker body"
+      ". actions";
+    row-gap: 6px;
+  }
+  .pipeline-actions { justify-content: flex-start; }
   .chapter-corroboration { display: none; }
 }
