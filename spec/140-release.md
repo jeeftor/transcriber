@@ -72,6 +72,8 @@ A release tag shall:
 7. update floating aliases only when the new version is newer
 8. create a GitHub release with user-facing notes
 
+The tagged tree shall also pin `compose.yaml` to the release's exact image tag: the workflow greps the tagged tree for `ghcr.io/<owner>/transcriber-server:<version>` and fails before building when the pin is missing. Every release therefore needs the compose bump and the changelog section renamed from `Unreleased` to the release version on `master` before tagging — either in the release PR itself or as a small direct-to-master commit under REL-6.
+
 No real provider or private deployment credentials shall be required. Live deployment validation is separate from public artifact publication and must be recorded privately or in release notes using sanitized language.
 
 GitHub Container Registry packages may start private. Making the package public is an explicit operator decision after the first publication. Private deployment hosts otherwise need a package-read credential.
