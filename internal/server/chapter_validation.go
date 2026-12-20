@@ -1,0 +1,294 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/chapters"
+	"github.com/jeeftor/transcriber/internal/transcribe"
+)
+
+// ChapterValidationEntry explains one baseline chapter reconciliation row.
+// EvidenceStart is where the narrator begins the heading; SuggestedStart is
+// intentionally earlier by a bounded lead-in because a chapter boundary is a
+// playback navigation point, not the first phoneme of narration.
+type ChapterValidationEntry struct {
+	Index          int     `json:"index"`
+	Title          string  `json:"title"`
+	CurrentStart   float64 `json:"current_start"`
+	CurrentEnd     float64 `json:"current_end"`
+	EvidenceStart  float64 `json:"evidence_start,omitempty"`
+	EvidenceEnd    float64 `json:"evidence_end,omitempty"`
+	SuggestedStart float64 `json:"suggested_start,omitempty"`
+	Delta          float64 `json:"delta,omitempty"`
+	Confidence     float64 `json:"confidence,omitempty"`
+	MatchScore     float64 `json:"match_score,omitempty"`
+	Status         string  `json:"status"` // unchanged, correction, weak_match, missing
+	EvidenceText   string  `json:"evidence_text,omitempty"`
+	PauseBefore    float64 `json:"pause_before,omitempty"`
+	PauseAfter     float64 `json:"pause_after,omitempty"`
+	Reason         string  `json:"reason,omitempty"`
+}
+
+// ChapterValidationArtifact is durable reconciliation evidence. It is stored
+// in SQLite, keyed to the exact baseline fingerprint it evaluated, so changing
+// chapters in Audiobookshelf makes old validation visibly stale instead of
+// silently reusing it.
+type ChapterValidationArtifact struct {
+	Version               int                           `json:"version"`
+	GeneratedAt           time.Time                     `json:"generated_at"`
+	ItemID                string                        `json:"item_id"`
+	JobID                 string                        `json:"job_id"`
+	BaselineSource        string                        `json:"baseline_source"`
+	BaselineFingerprint   string                        `json:"baseline_fingerprint"`
+	BaselineCount         int                           `json:"baseline_count"`
+	ObservationCount      int                           `json:"observation_count"`
+	MatchedCount          int                           `json:"matched_count"`
+	CorrectionCount       int                           `json:"correction_count"`
+	UnchangedCount        int                           `json:"unchanged_count"`
+	MissingCount          int                           `json:"missing_count"`
+	WeakMatchCount        int                           `json:"weak_match_count"`
+	MedianDelta           float64                       `json:"median_delta"`
+	MeanAbsDelta          float64                       `json:"mean_abs_delta"`
+	ConsistentOffset      bool                          `json:"consistent_offset"`
+	Status                string                        `json:"status"`
+	Summary               string                        `json:"summary"`
+	Entries               []ChapterValidationEntry      `json:"entries"`
+	ProposedChapters      []abs.Chapter                 `json:"proposed_chapters"`
+	UnmatchedObservations []chapters.HeadingObservation `json:"unmatched_observations,omitempty"`
+}
+
+func validationFingerprint(entries []abs.Chapter) string {
+	return chapters.FingerprintChapterBoundaries(absChapterBoundaries(entries))
+}
+
+func chooseValidationBaseline(detail *ChapterHygieneDetail, source string) ([]abs.Chapter, string, error) {
+	source = stringsToLowerDefault(source, "auto")
+	switch source {
+	case "current":
+		if len(detail.Chapters) == 0 {
+			return nil, source, errors.New("Audiobookshelf currently has no chapters")
+		}
+		return absNativeChapters(detail.Chapters), source, nil
+	case "lookup":
+		if len(detail.LookupChapters) == 0 {
+			return nil, source, errors.New("no cached provider lookup; run chapter lookup first")
+		}
+		return absNativeChapters(detail.LookupChapters), source, nil
+	case "auto":
+		weak := detail.Item.ChapterKind == chapters.ChapterKindNone || detail.Item.ChapterKind == chapters.ChapterKindSingle || detail.Item.ChapterKind == chapters.ChapterKindFile
+		if weak && len(detail.LookupChapters) > 0 {
+			return absNativeChapters(detail.LookupChapters), "lookup", nil
+		}
+		if len(detail.Chapters) > 0 {
+			return absNativeChapters(detail.Chapters), "current", nil
+		}
+		if len(detail.LookupChapters) > 0 {
+			return absNativeChapters(detail.LookupChapters), "lookup", nil
+		}
+		return nil, source, errors.New("no current or provider chapter baseline is available")
+	default:
+		return nil, source, fmt.Errorf("unknown validation baseline source %q", source)
+	}
+}
+
+func stringsToLowerDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return strings.ToLower(value)
+}
+
+func loadValidationTranscript(jobDir string) (transcribe.Transcript, error) {
+	data, err := os.ReadFile(filepath.Join(jobDir, "transcript.json"))
+	if err != nil {
+		return transcribe.Transcript{}, errors.New("merged transcript artifact is missing")
+	}
+	var transcript transcribe.Transcript
+	if err := json.Unmarshal(data, &transcript); err != nil {
+		return transcribe.Transcript{}, fmt.Errorf("decode merged transcript: %w", err)
+	}
+	return transcript, nil
+}
+
+func median(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	ordered := append([]float64(nil), values...)
+	sort.Float64s(ordered)
+	middle := len(ordered) / 2
+	if len(ordered)%2 == 1 {
+		return ordered[middle]
+	}
+	return (ordered[middle-1] + ordered[middle]) / 2
+}
+
+func suggestedBoundary(observation chapters.HeadingObservation) float64 {
+	// Whisper commonly starts a segment at the first speech after silence.
+	// Use at most half the measured preceding pause, capped at 1.5 seconds,
+	// so the navigation point lands inside the pause without drifting into
+	// music or a long untranscribed prelude. Without pause evidence, do not
+	// invent an earlier timestamp.
+	lead := 0.0
+	if observation.PauseBefore >= 0.6 {
+		lead = math.Min(observation.PauseBefore/2, 1.5)
+	}
+	return math.Max(0, observation.Start-lead)
+}
+
+// validateChapterBaseline reconciles a baseline against transcript evidence.
+// It deliberately leaves unmatched chapters unchanged: absence of a spoken
+// heading is evidence of uncertainty, not evidence that metadata is wrong.
+func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcript, baseline []abs.Chapter, source string, duration float64) *ChapterValidationArtifact {
+	baselineHeadings := make([]chapters.BaselineHeading, 0, len(baseline))
+	for index, entry := range baseline {
+		baselineHeadings = append(baselineHeadings, chapters.BaselineHeading{Index: index, Title: entry.Title, Start: entry.Start, End: entry.End})
+	}
+	observations := chapters.ObserveHeadings(transcript)
+	matches := chapters.AlignHeadings(baselineHeadings, observations)
+	matchesByBaseline := make(map[int]chapters.HeadingMatch, len(matches))
+	usedObservations := make(map[float64]bool)
+	for _, match := range matches {
+		matchesByBaseline[match.BaselineIndex] = match
+		usedObservations[match.Observation.Start] = true
+	}
+
+	artifact := &ChapterValidationArtifact{
+		Version: 1, GeneratedAt: time.Now().UTC(), ItemID: itemID, JobID: jobID,
+		BaselineSource: source, BaselineFingerprint: validationFingerprint(baseline),
+		BaselineCount: len(baseline), ObservationCount: len(observations),
+		Entries:          make([]ChapterValidationEntry, 0, len(baseline)),
+		ProposedChapters: make([]abs.Chapter, 0, len(baseline)),
+	}
+	deltas := make([]float64, 0, len(matches))
+	proposedStarts := make([]float64, len(baseline))
+	for index, entry := range baseline {
+		row := ChapterValidationEntry{Index: index, Title: entry.Title, CurrentStart: entry.Start, CurrentEnd: entry.End, Status: "missing", Reason: "no matching spoken heading was found"}
+		proposed := entry.Start
+		if match, ok := matchesByBaseline[index]; ok {
+			artifact.MatchedCount++
+			observation := match.Observation
+			suggested := suggestedBoundary(observation)
+			delta := suggested - entry.Start
+			confidence := math.Min(0.99, observation.Confidence*0.75+math.Min(match.Score, 1)*0.25)
+			row.EvidenceStart = observation.Start
+			row.EvidenceEnd = observation.End
+			row.SuggestedStart = suggested
+			row.Delta = delta
+			row.Confidence = confidence
+			row.MatchScore = match.Score
+			row.EvidenceText = observation.Text
+			row.PauseBefore = observation.PauseBefore
+			row.PauseAfter = observation.PauseAfter
+			deltas = append(deltas, delta)
+			switch {
+			case math.Abs(delta) <= 1:
+				row.Status = "unchanged"
+				row.Reason = "spoken heading corroborates the current boundary"
+				artifact.UnchangedCount++
+			case confidence >= 0.65 && match.Score >= 0.68:
+				row.Status = "correction"
+				row.Reason = "high-confidence spoken heading differs from the current boundary"
+				proposed = suggested
+				artifact.CorrectionCount++
+			default:
+				row.Status = "weak_match"
+				row.Reason = "possible spoken heading was too weak to trust automatically"
+				artifact.WeakMatchCount++
+			}
+		} else {
+			artifact.MissingCount++
+		}
+		proposedStarts[index] = proposed
+		artifact.Entries = append(artifact.Entries, row)
+	}
+
+	// Rebuild ends from proposed starts. Invalid ordering disables only the
+	// affected correction by keeping that chapter unchanged; it does not
+	// discard evidence rows.
+	for index, entry := range baseline {
+		start := proposedStarts[index]
+		if index > 0 && start <= proposedStarts[index-1]+0.2 {
+			start = baseline[index].Start
+			proposedStarts[index] = start
+			if artifact.Entries[index].Status == "correction" {
+				artifact.Entries[index].Status = "weak_match"
+				artifact.Entries[index].Reason = "correction would invert chapter ordering"
+				artifact.CorrectionCount--
+				artifact.WeakMatchCount++
+			}
+		}
+		end := duration
+		if index+1 < len(baseline) {
+			end = proposedStarts[index+1]
+		}
+		if end <= start {
+			end = baseline[index].End
+		}
+		artifact.ProposedChapters = append(artifact.ProposedChapters, abs.Chapter{ID: index, Title: entry.Title, Start: start, End: end})
+	}
+
+	artifact.MedianDelta = median(deltas)
+	if len(deltas) > 0 {
+		var total float64
+		for _, delta := range deltas {
+			total += math.Abs(delta)
+		}
+		artifact.MeanAbsDelta = total / float64(len(deltas))
+	}
+	if len(deltas) >= 3 {
+		consistent := 0
+		for _, delta := range deltas {
+			if math.Abs(delta-artifact.MedianDelta) <= 2 {
+				consistent++
+			}
+		}
+		artifact.ConsistentOffset = float64(consistent)/float64(len(deltas)) >= 0.7
+	}
+
+	matchedRatio := 0.0
+	if len(baseline) > 0 {
+		matchedRatio = float64(artifact.MatchedCount) / float64(len(baseline))
+	}
+	switch {
+	case artifact.CorrectionCount > 0 && (artifact.MatchedCount >= 2 || matchedRatio >= 0.3):
+		artifact.Status = "corrections_suggested"
+	case artifact.CorrectionCount == 0 && matchedRatio >= 0.6:
+		artifact.Status = "clean"
+	default:
+		artifact.Status = "insufficient_evidence"
+	}
+	artifact.Summary = fmt.Sprintf("%d/%d chapters matched; median delta %+.1fs; %d corrections", artifact.MatchedCount, len(baseline), artifact.MedianDelta, artifact.CorrectionCount)
+
+	// Include a small sample of unused observations. These are often real
+	// headings missing from the baseline, but they can also be narrative
+	// references, so they are display-only evidence.
+	for _, observation := range observations {
+		if usedObservations[observation.Start] || len(artifact.UnmatchedObservations) >= 25 {
+			continue
+		}
+		artifact.UnmatchedObservations = append(artifact.UnmatchedObservations, observation)
+	}
+	return artifact
+}
+
+func recordChapterValidation(ctx context.Context, db *sql.DB, itemID, jobID string, artifact *ChapterValidationArtifact) error {
+	data, err := json.Marshal(artifact)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status=?, validation_checked_at=?, validation_job_id=?, validation_json=?, validation_summary=? WHERE item_id=?`,
+		artifact.Status, artifact.GeneratedAt.Unix(), jobID, string(data), artifact.Summary, itemID)
+	return err
+}

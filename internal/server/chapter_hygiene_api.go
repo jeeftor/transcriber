@@ -296,3 +296,183 @@ func (s *Server) handleABSMatchItem(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "matched", "updated": result.Updated, "warning": result.Warning, "detail": detail})
 }
+
+// handleValidateChapters runs transcript-backed reconciliation for the newest
+// completed transcription of this ABS item and stores the complete evidence
+// artifact. It never mutates Audiobookshelf.
+func (s *Server) handleValidateChapters(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	if _, ok := s.chapterHygieneDetail(w, r, itemID); !ok {
+		return
+	}
+	var request struct {
+		Source string `json:"source"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&request)
+	}
+	// Refresh first so "current" means the live ABS list rather than whatever
+	// happened to be present at the last library scan.
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("refresh Audiobookshelf item: %w", s.redactConfiguredError(err)))
+		return
+	}
+	detail, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	baseline, source, err := chooseValidationBaseline(detail, request.Source)
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	job, err := s.manager.Store().LatestCompleteJobForItem(itemID)
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	transcript, err := loadValidationTranscript(s.manager.Store().JobDir(job.ID))
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	artifact := validateChapterBaseline(itemID, job.ID, transcript, baseline, source, detail.Item.Duration)
+	if err := recordChapterValidation(r.Context(), s.manager.Store().DB(), itemID, job.ID, artifact); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": artifact.Status, "validation": artifact, "detail": updated})
+}
+
+// handleApplyChapterValidation applies user-selected correction rows from the
+// persisted validation artifact. Reusing the artifact rather than a raw client
+// timestamp list is deliberate: the server can verify the baseline fingerprint,
+// ordering, duration, and backup in one auditable write path.
+func (s *Server) handleApplyChapterValidation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	detail, ok := s.chapterHygieneDetail(w, r, itemID)
+	if !ok {
+		return
+	}
+	if len(detail.Validation) == 0 {
+		writeError(w, http.StatusConflict, errors.New("no persisted chapter validation; run validation first"))
+		return
+	}
+	var artifact ChapterValidationArtifact
+	if err := json.Unmarshal(detail.Validation, &artifact); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("decode persisted validation: %w", err))
+		return
+	}
+	if artifact.ItemID != itemID || len(artifact.Entries) == 0 {
+		writeError(w, http.StatusConflict, errors.New("persisted validation does not belong to this item"))
+		return
+	}
+	var request struct {
+		Indexes []int `json:"indexes"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && err.Error() != "EOF" {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
+			return
+		}
+	}
+	selected := make(map[int]bool)
+	if len(request.Indexes) == 0 {
+		for _, entry := range artifact.Entries {
+			if entry.Status == "correction" {
+				selected[entry.Index] = true
+			}
+		}
+	} else {
+		for _, index := range request.Indexes {
+			selected[index] = true
+		}
+	}
+	item, err := s.config.ABSClient.Item(r.Context(), itemID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	if artifact.BaselineSource == "current" && validationFingerprint(item.Media.Chapters) != artifact.BaselineFingerprint {
+		writeError(w, http.StatusConflict, errors.New("Audiobookshelf chapters changed after validation; rerun validation before applying"))
+		return
+	}
+
+	starts := make([]float64, len(artifact.Entries))
+	applied := 0
+	for index, entry := range artifact.Entries {
+		starts[index] = entry.CurrentStart
+		if selected[index] {
+			if entry.Status != "correction" {
+				writeError(w, http.StatusConflict, fmt.Errorf("chapter row %d is not a high-confidence correction", index+1))
+				return
+			}
+			starts[index] = entry.SuggestedStart
+			applied++
+		}
+	}
+	if applied == 0 {
+		writeError(w, http.StatusConflict, errors.New("no correction rows selected"))
+		return
+	}
+	proposed := make([]abs.Chapter, 0, len(artifact.Entries))
+	for index, entry := range artifact.Entries {
+		end := item.Media.Duration
+		if index+1 < len(artifact.Entries) {
+			end = starts[index+1]
+		}
+		proposed = append(proposed, abs.Chapter{ID: index, Title: entry.Title, Start: starts[index], End: end})
+	}
+	if err := validateUploadChapters(uploadEntriesFromABS(proposed), item.Media.Duration); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	if sameNativeChapters(proposed, item.Media.Chapters) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "unchanged", "detail": detail})
+		return
+	}
+	backupID, err := s.manager.Store().createChapterBackup(itemID, "apply transcript chapter validation", item.Media.Chapters)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("write chapter backup: %w", err))
+		return
+	}
+	if err := s.config.ABSClient.UpdateChapters(r.Context(), itemID, proposed); err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	_ = s.manager.Store().recordChapterAction(itemID, "refinement_applied", backupID)
+	correctionTotal := 0
+	for _, entry := range artifact.Entries {
+		if entry.Status == "correction" {
+			correctionTotal++
+		}
+	}
+	validationStatus := "applied"
+	if applied < correctionTotal {
+		validationStatus = "partially_applied"
+	}
+	_, _ = s.manager.Store().DB().ExecContext(r.Context(), `UPDATE chapter_hygiene_items SET validation_status=?, validation_summary=? WHERE item_id=?`,
+		validationStatus, fmt.Sprintf("%d of %d suggested corrections applied", applied, correctionTotal), itemID)
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("chapters applied, but refresh failed: %w", s.redactConfiguredError(err)))
+		return
+	}
+	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": validationStatus, "applied": applied, "backup_id": backupID, "detail": updated})
+}
