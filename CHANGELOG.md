@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.16.1
+## 0.17.0
+
+- Batch-apply provider chapter lookups from the Chapter hygiene dashboard: selected books with absent, single, or file-generated chapters and a successful cached lookup can be enriched in one capped batch. Every per-book write still validates runtime/edition and structure, writes a backup first, and refreshes its row; books with real metadata chapters are never batch-overwritten, and already-matching books report as unchanged.
+
 
 - Flag published library sidecars that predate rebuilt EPUB corrections: the publish pipeline row turns out-of-date with a republish action and pre-checked overwrite, and clears once the corrected sidecars are written. Fixes the detail view not refreshing after a republish because publish timestamps were missing from the refresh fingerprint.
 
