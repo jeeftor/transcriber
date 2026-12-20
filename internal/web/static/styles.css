@@ -450,6 +450,9 @@ button.segment.active time { color: var(--good); }
 /* Tablet and below: collapse the two-column workspace into one stacked flow. */
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
+  /* Chapter hygiene is a dashboard workflow; irrelevant transcription jobs
+     would otherwise push the dashboard below the fold on phones. */
+  body[data-workflow="chapters"] .jobs-card { display: none; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-card { min-height: auto; }
   .segment { grid-template-columns: 1fr; gap: .2rem; }
@@ -1043,3 +1046,248 @@ button.chapter-preview.playing::before {
   .pipeline-actions { justify-content: flex-start; }
   .chapter-corroboration { display: none; }
 }
+
+/* Audiobookshelf chapter hygiene dashboard */
+.hygiene-panel { width: 100%; }
+.hygiene-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(7rem, 1fr));
+  gap: .6rem;
+  margin: .8rem 0 1rem;
+}
+.hygiene-stat {
+  border: 1px solid var(--border);
+  border-radius: .8rem;
+  padding: .7rem .8rem;
+  background: rgba(255,255,255,.03);
+  display: grid;
+  gap: .15rem;
+}
+.hygiene-stat strong { font-size: 1.35rem; line-height: 1; }
+.hygiene-stat span { color: var(--muted); font-size: .76rem; }
+.hygiene-stat-warn strong { color: var(--warn); }
+.hygiene-stat-good strong { color: var(--good); }
+.hygiene-stat-accent strong { color: var(--accent-strong); }
+.hygiene-layout {
+  display: grid;
+  grid-template-columns: minmax(25rem, 1fr) minmax(29rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.hygiene-table-wrap {
+  overflow: auto;
+  max-height: calc(100vh - 300px);
+  min-height: 18rem;
+  border-radius: .5rem;
+}
+.hygiene-row { cursor: pointer; }
+.hygiene-row:hover td { background: rgba(122,162,255,.035); }
+.hygiene-row-selected td { background: rgba(122,162,255,.075); }
+.hygiene-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .12rem .5rem;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hygiene-good { background: #143321; color: #7fc9a0; }
+.hygiene-warn { background: #3a3020; color: #e0c48a; }
+.hygiene-bad { background: #3a1f24; color: #e0909a; }
+.hygiene-muted { background: #262a33; color: #8d97a8; }
+.hygiene-subtext {
+  margin-top: .25rem;
+  color: #7d8ea8;
+  font-size: .72rem;
+  max-width: 15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hygiene-asin { color: #7fc9a0; font-size: .8rem; font-weight: 700; }
+.hygiene-inspector {
+  border: 1px solid var(--border);
+  border-radius: .9rem;
+  background: var(--panel-2);
+  padding: 1rem;
+  max-height: calc(100vh - 300px);
+  overflow: auto;
+  position: sticky;
+  top: 1rem;
+}
+.hygiene-inspector-empty { color: var(--muted); }
+.hygiene-inspector h3 { margin: 0 0 .2rem; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 1rem; }
+.hygiene-inspector h4 { margin: 1rem 0 .35rem; font-size: .82rem; color: var(--accent-strong); text-transform: uppercase; letter-spacing: .08em; }
+.hygiene-inspector-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: .8rem;
+}
+.hygiene-inspector-header p { margin: 0; color: var(--muted); font-size: .86rem; }
+.hygiene-abs-link { text-decoration: none; white-space: nowrap; }
+.hygiene-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin: .8rem 0;
+}
+.hygiene-actions,
+.hygiene-validation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin: .7rem 0;
+}
+.hygiene-actions button,
+.hygiene-validation-controls button { width: auto; font-size: .8rem; }
+.hygiene-validation-controls {
+  align-items: end;
+  padding-top: .65rem;
+  border-top: 1px solid var(--border);
+}
+.hygiene-validation-controls label {
+  display: grid;
+  gap: .2rem;
+  color: var(--muted);
+  font-size: .72rem;
+}
+.hygiene-validation-controls select { width: auto; min-width: 8rem; padding: .45rem .55rem; font-size: .8rem; }
+.hygiene-evidence {
+  border-top: 1px solid var(--border);
+  margin-top: .8rem;
+  padding-top: .2rem;
+}
+.hygiene-validation-table-wrap {
+  overflow: auto;
+  max-height: 26rem;
+  border: 1px solid #1d2432;
+  border-radius: .55rem;
+}
+.hygiene-validation-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .74rem;
+  table-layout: fixed;
+}
+.hygiene-validation-table th,
+.hygiene-validation-table td {
+  padding: .42rem .34rem;
+  border-bottom: 1px solid #1d2432;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.hygiene-validation-table th:first-child,
+.hygiene-validation-table td:first-child { width: 1.4rem; padding-right: 0; }
+.hygiene-validation-table th:nth-child(2) { width: 25%; }
+.hygiene-validation-table th:nth-child(3),
+.hygiene-validation-table th:nth-child(4),
+.hygiene-validation-table th:nth-child(5) { width: 15%; white-space: nowrap; }
+.hygiene-validation-table th:nth-child(6) { width: 3.2rem; }
+.hygiene-validation-table th:nth-child(7) { width: 4.8rem; }
+.hygiene-validation-table td:nth-child(3),
+.hygiene-validation-table td:nth-child(4),
+.hygiene-validation-table td:nth-child(5),
+.hygiene-validation-table td:nth-child(6) {
+  font-family: monospace;
+  white-space: nowrap;
+  color: #9db4d2;
+}
+.hygiene-validation-table th {
+  color: #7d8ea8;
+  font-size: .7rem;
+  position: sticky;
+  top: 0;
+  background: #10151d;
+  z-index: 1;
+}
+.hygiene-validation-table td strong { display: block; color: #d7e1f2; }
+.hygiene-validation-table td small { display: block; color: #7d8ea8; margin-top: .15rem; overflow-wrap: anywhere; }
+.hygiene-validation-correction td { background: rgba(255,209,102,.025); }
+.hygiene-validation-unchanged td { color: #a8b5c8; }
+.hygiene-validation-missing td, .hygiene-validation-weak_match td { color: #8490a4; }
+.hygiene-chapter-detail {
+  margin-top: .9rem;
+  border-top: 1px solid var(--border);
+  padding-top: .8rem;
+}
+.hygiene-chapter-detail summary {
+  cursor: pointer;
+  color: var(--accent-strong);
+  font-size: .84rem;
+  font-weight: 700;
+}
+.hygiene-chapter-detail table { margin-top: .6rem; }
+
+@media (max-width: 1150px) {
+  .hygiene-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hygiene-layout { grid-template-columns: 1fr; }
+  .hygiene-inspector { position: static; max-height: none; }
+}
+@media (max-width: 640px) {
+  .hygiene-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hygiene-table-wrap { max-height: none; overflow-x: visible; }
+  /* Reflow hygiene rows as compact phone cards. ASIN details remain in the
+     inspector; the list keeps chapter, lookup, validation, and transcript
+     state visible without horizontal scrolling. */
+  .hygiene-panel .hygiene-table thead { display: none; }
+  .hygiene-panel .hygiene-table,
+  .hygiene-panel .hygiene-table tbody { display: block; width: 100%; min-width: 0; font-size: 12px; }
+  .hygiene-panel .hygiene-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check book chapters"
+      "check book lookup"
+      "check book validation";
+    column-gap: 8px;
+    row-gap: 4px;
+    padding: 10px 4px;
+    border-bottom: 1px solid #1d2432;
+  }
+  .hygiene-panel .hygiene-table td { display: block; padding: 0; border-bottom: 0; overflow: visible; }
+  .hygiene-panel .hygiene-table td:nth-child(1) { grid-area: check; padding-top: 3px; }
+  .hygiene-panel .hygiene-table td:nth-child(2) { grid-area: book; min-width: 0; }
+  .hygiene-panel .hygiene-table td:nth-child(3) { grid-area: chapters; justify-self: end; text-align: right; }
+  .hygiene-panel .hygiene-table td:nth-child(4) { display: none; }
+  .hygiene-panel .hygiene-table td:nth-child(5) { grid-area: lookup; justify-self: end; text-align: right; }
+  .hygiene-panel .hygiene-table td:nth-child(6) { grid-area: validation; justify-self: end; text-align: right; }
+  .hygiene-panel .hygiene-table td:nth-child(7) { display: none; }
+  .hygiene-inspector { padding: .8rem; }
+}
+.hygiene-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+  padding: .45rem 0;
+  border-bottom: 1px solid #1d2432;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.hygiene-backup-row:last-child { border-bottom: 0; }
+.hygiene-backup-row button { font-size: .72rem; }
+/* The master list must coexist with the evidence inspector on desktop.
+   Fixed layout keeps its six status columns inside the available width instead
+   of forcing a horizontal scroll region; long titles wrap instead. */
+.hygiene-panel .hygiene-table {
+  table-layout: fixed;
+  font-size: 12px;
+}
+.hygiene-panel .hygiene-table th,
+.hygiene-panel .hygiene-table td {
+  padding-left: 6px;
+  padding-right: 6px;
+  overflow: hidden;
+}
+.hygiene-panel .hygiene-table th:first-child,
+.hygiene-panel .hygiene-table td:first-child { width: 1.9rem; }
+.hygiene-panel .hygiene-table th:nth-child(2) { width: 31%; }
+.hygiene-panel .hygiene-table th:nth-child(3) { width: 17%; }
+.hygiene-panel .hygiene-table th:nth-child(4) { width: 7%; }
+.hygiene-panel .hygiene-table th:nth-child(5) { width: 18%; }
+.hygiene-panel .hygiene-table .inventory-title,
+.hygiene-panel .hygiene-table .inventory-author { overflow-wrap: anywhere; }
+.hygiene-panel .hygiene-table .hygiene-subtext { max-width: none; }

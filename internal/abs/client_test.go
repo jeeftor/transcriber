@@ -225,3 +225,73 @@ func TestSearchLibraryToleratesAuthorFetchFailure(t *testing.T) {
 		t.Fatalf("SearchLibrary = %+v, %v", matches, err)
 	}
 }
+
+func TestChapterLookupClientAndConversion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/search/chapters" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("asin") != "B012345678" || r.URL.Query().Get("region") != "uk" {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"asin": "B012345678", "isAccurate": true, "region": "uk",
+			"runtimeLengthMs": 10000, "runtimeLengthSec": 10,
+			"chapters": []map[string]any{
+				{"title": "1", "startOffsetMs": 0, "startOffsetSec": 0, "lengthMs": 4000},
+				{"title": "2", "startOffsetMs": 4000, "startOffsetSec": 4, "lengthMs": 6000},
+			},
+		})
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup, err := client.SearchChapters(context.Background(), "B012345678", "uk")
+	if err != nil {
+		t.Fatalf("SearchChapters: %v", err)
+	}
+	chapters := lookup.NativeChapters()
+	if len(chapters) != 2 || chapters[1].Start != 4 || chapters[1].End != 10 || chapters[1].Title != "2" {
+		t.Fatalf("converted chapters = %+v", chapters)
+	}
+}
+
+func TestChapterLookupProviderErrorIsNotSilentlyAccepted(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Chapters not found", "stringKey": "MessageChaptersNotFound"})
+	}))
+	defer server.Close()
+	client, _ := NewClient(server.URL, "")
+	lookup, err := client.SearchChapters(context.Background(), "B012345678", "")
+	if err == nil || lookup == nil || lookup.Error == "" {
+		t.Fatalf("expected provider error with response evidence, lookup=%+v err=%v", lookup, err)
+	}
+}
+
+func TestMatchItemPostsProviderOptions(t *testing.T) {
+	var payload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/items/item-1/match" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"updated": true})
+	}))
+	defer server.Close()
+	client, _ := NewClient(server.URL, "")
+	result, err := client.MatchItem(context.Background(), "item-1", "audible", false, false)
+	if err != nil || !result.Updated {
+		t.Fatalf("MatchItem = %+v, %v", result, err)
+	}
+	if payload["provider"] != "audible" || payload["overrideCover"] != false || payload["overrideDetails"] != false {
+		t.Fatalf("match payload = %+v", payload)
+	}
+}

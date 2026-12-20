@@ -37,6 +37,20 @@ const state = {
     visible: [],
     renderedCount: 0,
   },
+  hygiene: {
+    items: [],
+    summary: null,
+    scanning: false,
+    selected: new Set(),
+    selectedItemId: null,
+    detail: null,
+    backups: [],
+    loaded: false,
+    sort: { key: 'title', dir: 1 },
+    visible: [],
+    renderedCount: 0,
+    busy: false,
+  },
   detailFingerprint: '',
   pollTimer: null,
   detailJob: null,
@@ -66,6 +80,22 @@ const el = {
   workflowTranscribe: document.getElementById('workflowTranscribe'),
   workflowAudiobookshelf: document.getElementById('workflowAudiobookshelf'),
   workflowLibrary: document.getElementById('workflowLibrary'),
+  workflowChapters: document.getElementById('workflowChapters'),
+  chapterHygieneCard: document.getElementById('chapterHygieneCard'),
+  chapterHygienePanel: document.getElementById('chapterHygienePanel'),
+  hygieneStatus: document.getElementById('hygieneStatus'),
+  hygieneScan: document.getElementById('hygieneScan'),
+  hygieneStats: document.getElementById('hygieneStats'),
+  hygieneFilter: document.getElementById('hygieneFilter'),
+  hygieneLibrary: document.getElementById('hygieneLibrary'),
+  hygieneSearch: document.getElementById('hygieneSearch'),
+  hygieneLookupSelected: document.getElementById('hygieneLookupSelected'),
+  hygieneValidateSelected: document.getElementById('hygieneValidateSelected'),
+  hygieneBatchStatus: document.getElementById('hygieneBatchStatus'),
+  hygieneSelectVisible: document.getElementById('hygieneSelectVisible'),
+  hygieneTableBody: document.getElementById('hygieneTableBody'),
+  hygieneEmpty: document.getElementById('hygieneEmpty'),
+  hygieneInspector: document.getElementById('hygieneInspector'),
   inventoryCard: document.getElementById('inventoryCard'),
   inventoryPanel: document.getElementById('inventoryPanel'),
   inventoryStatus: document.getElementById('inventoryStatus'),
@@ -219,6 +249,17 @@ function formatTime(seconds) {
   const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
   const s = String(total % 60).padStart(2, '0');
   return `${h}:${m}:${s}.${String(ms).padStart(3, '0')}`;
+}
+
+function formatPreciseChapterTime(seconds) {
+  if (seconds == null || Number.isNaN(seconds)) return '—';
+  const total = Math.max(0, seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const secondsText = sec.toFixed(1).padStart(4, '0');
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${secondsText}`;
+  return `${m}:${secondsText}`;
 }
 
 function formatDate(value) {
@@ -400,21 +441,22 @@ async function pollTick() {
 
 function workflowFromLocation() {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-  if (hash === 'audiobookshelf' || hash === 'transcribe' || hash === 'library') return hash;
+  if (hash === 'audiobookshelf' || hash === 'transcribe' || hash === 'library' || hash === 'chapters') return hash;
   return localStorage.getItem('transcriber.workflow') || 'transcribe';
 }
 
 function syncDetailVisibility() {
-  const jobVisible = state.workflow !== 'library';
+  const jobVisible = state.workflow !== 'library' && state.workflow !== 'chapters';
   document.getElementById('emptyDetail').classList.toggle('hidden', !jobVisible || state.selectedId !== null);
   document.getElementById('jobDetail').classList.toggle('hidden', !jobVisible || state.selectedId === null);
 }
 
 function setWorkflow(workflow, updateHash = true) {
-  if (workflow !== 'audiobookshelf' && workflow !== 'library') workflow = 'transcribe';
+  if (workflow !== 'audiobookshelf' && workflow !== 'library' && workflow !== 'chapters') workflow = 'transcribe';
   state.workflow = workflow;
+  document.body.dataset.workflow = workflow;
   localStorage.setItem('transcriber.workflow', workflow);
-  for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf, el.workflowLibrary]) {
+  for (const button of [el.workflowTranscribe, el.workflowAudiobookshelf, el.workflowLibrary, el.workflowChapters]) {
     const selected = button.dataset.workflow === workflow;
     button.classList.toggle('selected', selected);
     button.setAttribute('aria-selected', String(selected));
@@ -423,12 +465,17 @@ function setWorkflow(workflow, updateHash = true) {
   el.absCard.classList.toggle('hidden', workflow !== 'audiobookshelf');
   el.inventoryCard.classList.toggle('hidden', workflow !== 'library');
   el.inventoryPanel.classList.toggle('hidden', workflow !== 'library');
+  el.chapterHygieneCard.classList.toggle('hidden', workflow !== 'chapters');
+  el.chapterHygienePanel.classList.toggle('hidden', workflow !== 'chapters');
   syncDetailVisibility();
   if (workflow === 'audiobookshelf') {
     loadABS();
   }
   if (workflow === 'library') {
     loadInventory();
+  }
+  if (workflow === 'chapters') {
+    loadChapterHygiene();
   }
   if (updateHash && window.location.hash !== `#/${workflow}`) {
     history.replaceState(null, '', `#/${workflow}`);
@@ -1602,6 +1649,492 @@ async function batchTranscribeSelected() {
   }
 }
 
+
+// --- Audiobookshelf chapter hygiene dashboard ---
+
+function hygieneItemById(id) {
+  return state.hygiene.items.find(item => item.item_id === id);
+}
+
+function hygieneVisibleItems() {
+  const query = (el.hygieneSearch.value || '').toLowerCase().trim();
+  const items = !query ? [...state.hygiene.items] : state.hygiene.items.filter(item =>
+    (item.title || '').toLowerCase().includes(query)
+    || (item.author || '').toLowerCase().includes(query)
+    || (item.asin || '').toLowerCase().includes(query));
+  items.sort(hygieneCompare);
+  return items;
+}
+
+function hygieneCompare(a, b) {
+  const { key, dir } = state.hygiene.sort;
+  let result = 0;
+  if (key === 'chapters') {
+    const rank = { invalid: 0, none: 1, single: 2, file: 3, metadata: 4 };
+    result = (rank[a.chapter_kind] ?? 5) - (rank[b.chapter_kind] ?? 5);
+    if (result === 0) result = (a.chapter_count || 0) - (b.chapter_count || 0);
+  } else if (key === 'asin') {
+    result = Number(Boolean(a.asin)) - Number(Boolean(b.asin));
+  } else if (key === 'lookup') {
+    const rank = { error: 0, not_checked: 1, no_asin: 2, not_found: 3, found: 4 };
+    result = (rank[a.lookup_status || 'not_checked'] ?? 1) - (rank[b.lookup_status || 'not_checked'] ?? 1);
+    if (result === 0) result = (a.lookup_chapter_count || 0) - (b.lookup_chapter_count || 0);
+  } else if (key === 'validation') {
+    const rank = { not_run: 0, insufficient_evidence: 1, corrections_suggested: 2, partially_applied: 3, clean: 4, applied: 5 };
+    result = (rank[a.validation_status || 'not_run'] ?? 0) - (rank[b.validation_status || 'not_run'] ?? 0);
+  } else {
+    result = (a.title || '').localeCompare(b.title || '') || (a.author || '').localeCompare(b.author || '');
+  }
+  if (result === 0 && key !== 'title') result = (a.title || '').localeCompare(b.title || '');
+  return result * dir;
+}
+
+function updateHygieneSortHeaders() {
+  for (const th of document.querySelectorAll('.hygiene-table th.sortable')) {
+    th.classList.remove('sort-asc', 'sort-desc');
+    if (th.dataset.hygieneSort === state.hygiene.sort.key) {
+      th.classList.add(state.hygiene.sort.dir === 1 ? 'sort-asc' : 'sort-desc');
+    }
+  }
+}
+
+function chapterKindMeta(kind) {
+  return {
+    none: ['none', 'bad', 'no chapters'],
+    single: ['single', 'warn', 'one chapter'],
+    file: ['file', 'warn', 'file-generated'],
+    metadata: ['metadata', 'good', 'structured'],
+    invalid: ['invalid', 'bad', 'invalid'],
+  }[kind] || ['unknown', 'warn', 'unknown'];
+}
+
+function lookupMeta(item) {
+  switch (item.lookup_status) {
+    case 'found': return ['good', `${item.lookup_chapter_count || 0} found`];
+    case 'not_found': return ['warn', 'not found'];
+    case 'no_asin': return ['warn', 'no ASIN'];
+    case 'error': return ['bad', 'lookup error'];
+    default: return ['muted', item.asin ? 'not checked' : 'no ASIN'];
+  }
+}
+
+function validationMeta(item) {
+  switch (item.validation_status) {
+    case 'clean': return ['good', 'clean'];
+    case 'corrections_suggested': return ['warn', 'corrections'];
+    case 'insufficient_evidence': return ['muted', 'weak evidence'];
+    case 'applied': return ['good', 'applied'];
+    case 'partially_applied': return ['warn', 'partially applied'];
+    default: return item.complete_job_id ? ['muted', 'not run'] : ['muted', 'no transcript'];
+  }
+}
+
+async function loadChapterHygiene() {
+  if (state.workflow !== 'chapters') return;
+  try {
+    const filter = el.hygieneFilter.value || 'attention';
+    const params = new URLSearchParams({ filter });
+    if (el.hygieneLibrary.value) params.set('library', el.hygieneLibrary.value);
+    const data = await api(`/api/abs/chapter-hygiene?${params}`);
+    state.hygiene.items = data.items || [];
+    state.hygiene.summary = data.summary;
+    state.hygiene.scanning = Boolean(data.scanning);
+    state.hygiene.lastScan = data.last_scan || '';
+    state.hygiene.lastError = data.last_error || '';
+    state.hygiene.loaded = true;
+    for (const id of [...state.hygiene.selected]) {
+      if (!hygieneItemById(id)) state.hygiene.selected.delete(id);
+    }
+    renderChapterHygiene();
+    if (state.hygiene.scanning) {
+      setTimeout(() => { if (state.workflow === 'chapters') loadChapterHygiene(); }, 2000);
+    }
+  } catch (error) {
+    el.hygieneStatus.textContent = `chapter hygiene unavailable: ${error.message}`;
+  }
+}
+
+function renderHygieneStats(summary) {
+  el.hygieneStats.innerHTML = '';
+  if (!summary) return;
+  const cards = [
+    ['needs attention', summary.needs_attention, 'warn'],
+    ['file-generated', summary.file + summary.single, 'warn'],
+    ['lookup candidates', summary.lookup_candidates, 'accent'],
+    ['provider chapters', summary.lookup_found, 'good'],
+    ['validations run', summary.validation_run, 'accent'],
+    ['structured metadata', summary.metadata, 'good'],
+  ];
+  for (const [label, count, kind] of cards) {
+    const card = document.createElement('div');
+    card.className = `hygiene-stat hygiene-stat-${kind}`;
+    card.innerHTML = `<strong>${count || 0}</strong><span>${escapeHtml(label)}</span>`;
+    el.hygieneStats.appendChild(card);
+  }
+}
+
+function renderChapterHygiene() {
+  const hyg = state.hygiene;
+  const summary = hyg.summary;
+  if (hyg.scanning) {
+    el.hygieneStatus.textContent = 'scanning Audiobookshelf libraries…';
+  } else if (hyg.lastError) {
+    el.hygieneStatus.textContent = `scan failed: ${hyg.lastError}`;
+  } else if (summary && summary.total > 0) {
+    el.hygieneStatus.textContent = `${summary.total} books indexed${hyg.lastScan ? ` · last scan ${new Date(hygieneTimestamp(hyg.lastScan)).toLocaleString()}` : ''}`;
+  } else {
+    el.hygieneStatus.textContent = 'chapter inventory not scanned yet — run a scan';
+  }
+  el.hygieneScan.disabled = hyg.scanning;
+  el.hygieneScan.textContent = hyg.scanning ? 'Scanning…' : 'Scan library';
+  renderHygieneStats(summary);
+
+  const visible = hygieneVisibleItems();
+  state.hygiene.visible = visible;
+  state.hygiene.renderedCount = 0;
+  el.hygieneEmpty.classList.toggle('hidden', visible.length > 0);
+  el.hygieneTableBody.innerHTML = '';
+  appendHygieneBatch();
+  renderHygieneBatchButtons();
+  updateHygieneSortHeaders();
+}
+
+function hygieneTimestamp(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 0 : value;
+}
+
+function hygieneRowHtml(item) {
+  const id = escapeHtml(item.item_id);
+  const [kindClass, kindTone, kindLabel] = chapterKindMeta(item.chapter_kind);
+  const [lookupTone, lookupLabel] = lookupMeta(item);
+  const [validationTone, validationLabel] = validationMeta(item);
+  const checked = state.hygiene.selected.has(item.item_id) ? ' checked' : '';
+  const selected = state.hygiene.selectedItemId === item.item_id ? ' hygiene-row-selected' : '';
+  const transcript = item.complete_job_id ? '<span class="coverage-badge coverage-complete">transcript</span> ' : '';
+  const active = item.active_job_id ? '<span class="coverage-badge coverage-partial">transcribing</span> ' : '';
+  return `<tr class="inventory-row hygiene-row${selected}" data-hygiene-item="${id}" tabindex="0">
+    <td class="inventory-check"><input type="checkbox" data-hygiene-select="${id}"${checked}></td>
+    <td><div class="inventory-title">${escapeHtml(item.title || item.item_id)}</div><div class="inventory-author">${escapeHtml(item.author || '')}</div>${transcript}${active}</td>
+    <td><span class="hygiene-badge hygiene-${kindTone}">${kindLabel}</span><div class="hygiene-subtext">${item.chapter_count || 0} chapter${(item.chapter_count || 0) === 1 ? '' : 's'} · ${item.audio_files || 0} file${(item.audio_files || 0) === 1 ? '' : 's'}</div></td>
+    <td>${item.asin ? `<span class="hygiene-asin" title="${escapeHtml(item.asin)}">yes</span>` : '<span class="hygiene-subtext">no</span>'}</td>
+    <td><span class="hygiene-badge hygiene-${lookupTone}">${lookupLabel}</span>${item.lookup_error ? `<div class="hygiene-subtext" title="${escapeHtml(item.lookup_error)}">${escapeHtml(item.lookup_error)}</div>` : ''}</td>
+    <td><span class="hygiene-badge hygiene-${validationTone}">${validationLabel}</span>${item.validation_summary ? `<div class="hygiene-subtext">${escapeHtml(item.validation_summary)}</div>` : ''}</td>
+  </tr>`;
+}
+
+const HYGIENE_BATCH = 100;
+function appendHygieneBatch() {
+  const visible = state.hygiene.visible || [];
+  const start = state.hygiene.renderedCount;
+  const sentinel = document.getElementById('hygieneSentinel');
+  if (sentinel) sentinel.remove();
+  if (start >= visible.length) return;
+  const batch = visible.slice(start, start + HYGIENE_BATCH);
+  state.hygiene.renderedCount += batch.length;
+  let html = batch.map(hygieneRowHtml).join('');
+  if (state.hygiene.renderedCount < visible.length) {
+    html += '<tr id="hygieneSentinel"><td colspan="6" class="inventory-sentinel">loading more…</td></tr>';
+  }
+  el.hygieneTableBody.insertAdjacentHTML('beforeend', html);
+  observeHygieneSentinel();
+}
+
+let hygieneObserver = null;
+function observeHygieneSentinel() {
+  const sentinel = document.getElementById('hygieneSentinel');
+  if (!sentinel) return;
+  if (!hygieneObserver) {
+    hygieneObserver = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting)) appendHygieneBatch();
+    }, { root: null, rootMargin: '600px' });
+  }
+  hygieneObserver.disconnect();
+  hygieneObserver.observe(sentinel);
+}
+
+function renderHygieneBatchButtons() {
+  const count = state.hygiene.selected.size;
+  el.hygieneLookupSelected.disabled = count === 0 || state.hygiene.busy;
+  el.hygieneValidateSelected.disabled = count === 0 || state.hygiene.busy;
+  el.hygieneLookupSelected.textContent = count ? `lookup selected (${count})` : 'lookup selected';
+  el.hygieneValidateSelected.textContent = count ? `validate selected (${count})` : 'validate selected';
+  const visible = state.hygiene.visible || [];
+  const selectedVisible = visible.filter(item => state.hygiene.selected.has(item.item_id)).length;
+  el.hygieneSelectVisible.checked = visible.length > 0 && selectedVisible === visible.length;
+  el.hygieneSelectVisible.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+}
+
+async function selectHygieneItem(itemID) {
+  state.hygiene.selectedItemId = itemID;
+  el.hygieneInspector.className = 'hygiene-inspector';
+  el.hygieneInspector.innerHTML = '<h3>Book chapter tools</h3><p class="hint">loading chapter evidence…</p>';
+  for (const row of el.hygieneTableBody.querySelectorAll('.hygiene-row')) {
+    row.classList.toggle('hygiene-row-selected', row.dataset.hygieneItem === itemID);
+  }
+  try {
+    const encoded = encodeURIComponent(itemID);
+    const [detail, backupPayload] = await Promise.all([
+      api(`/api/abs/items/${encoded}/chapter-hygiene`),
+      api(`/api/abs/items/${encoded}/chapter-backups`).catch(() => ({ backups: [] })),
+    ]);
+    if (state.hygiene.selectedItemId !== itemID) return;
+    state.hygiene.detail = detail;
+    state.hygiene.backups = backupPayload.backups || [];
+    renderHygieneInspector();
+  } catch (error) {
+    el.hygieneInspector.innerHTML = `<h3>Book chapter tools</h3><p class="error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function hygieneActionButton(action, label, disabled = false, primary = false, title = '') {
+  return `<button type="button" class="${primary ? 'primary' : 'ghost'}" data-hygiene-action="${action}"${disabled ? ' disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(label)}</button>`;
+}
+
+function renderHygieneInspector() {
+  const detail = state.hygiene.detail;
+  if (!detail || !detail.item) return;
+  const item = detail.item;
+  const lookup = detail.lookup;
+  const validation = detail.validation;
+  const [kindClass, kindTone, kindLabel] = chapterKindMeta(item.chapter_kind);
+  const canLookup = Boolean(item.asin);
+  const canApplyLookup = Boolean(lookup && detail.lookup_chapters && detail.lookup_chapters.length);
+  const canValidate = Boolean(item.complete_job_id);
+  const correctionCount = validation ? (validation.correction_count || 0) : 0;
+  const busy = state.hygiene.busy;
+  let html = `
+    <div class="hygiene-inspector-header">
+      <div><h3>${escapeHtml(item.title || item.item_id)}</h3><p>${escapeHtml(item.author || '')}</p></div>
+      ${item.abs_url ? `<a class="ghost hygiene-abs-link" href="${escapeHtml(item.abs_url)}" target="_blank" rel="noopener">open in ABS</a>` : ''}
+    </div>
+    <div class="hygiene-badge-row">
+      <span class="hygiene-badge hygiene-${kindTone}">${kindLabel}</span>
+      <span class="hygiene-badge hygiene-muted">${item.chapter_count || 0} chapters</span>
+      <span class="hygiene-badge hygiene-muted">${formatDuration(item.duration || 0)}</span>
+      ${item.asin ? `<span class="hygiene-badge hygiene-good">ASIN ${escapeHtml(item.asin)}</span>` : '<span class="hygiene-badge hygiene-warn">no ASIN</span>'}
+    </div>
+    <div class="hygiene-actions">
+      ${hygieneActionButton('match', 'match metadata', busy, false, 'Ask Audiobookshelf to quick-match metadata without overwriting existing cover/details')}
+      ${hygieneActionButton('scan', 'rescan in ABS', busy, false, 'Ask Audiobookshelf to rescan embedded/file metadata; this may rebuild its chapter list')}
+      ${hygieneActionButton('lookup', canLookup ? 'lookup chapters' : 'lookup chapters (no ASIN)', busy || !canLookup, false, 'Fetch Audible chapter data through Audiobookshelf and cache it locally')}
+      ${hygieneActionButton('apply-lookup', 'apply provider chapters', busy || !canApplyLookup, false, 'Backup current chapters, validate duration, then replace ABS chapters with provider data')}
+    </div>
+    <div class="hygiene-validation-controls">
+      <label>validation baseline <select id="hygieneValidationSource">
+        <option value="auto">automatic</option><option value="current">current ABS</option><option value="lookup">provider lookup</option>
+      </select></label>
+      ${hygieneActionButton('validate', canValidate ? 'validate with transcript' : 'validate (needs transcript)', busy || !canValidate, true, 'Align spoken chapter headings in the newest completed transcript against chapter metadata')}
+      ${hygieneActionButton('apply-validation', `apply corrections${correctionCount ? ` (${correctionCount})` : ''}`, busy || !correctionCount || detail.validation_stale, false, detail.validation_stale ? 'Validation is stale after chapter/lookup changes; rerun validation before applying' : 'Backup current chapters, then apply selected high-confidence timestamp corrections')}
+    </div>
+    <div id="hygieneActionStatus" class="upload-status"></div>`;
+  if (item.last_action) {
+    const actionLabel = String(item.last_action).replaceAll('_', ' ');
+    html += `<p class="hint hygiene-last-action">last action: ${escapeHtml(actionLabel)}${item.last_action_at ? ` · ${formatDate(item.last_action_at)}` : ''}</p>`;
+  }
+
+  if (lookup) {
+    const runtime = lookup.runtimeLengthSec || (lookup.runtimeLengthMs || 0) / 1000;
+    const mismatch = detail.lookup_duration_mismatch || 0;
+    html += `<section class="hygiene-evidence"><h4>Provider lookup</h4>
+      <p class="hint">${(detail.lookup_chapters || []).length} chapters · runtime ${formatDuration(runtime)} · ${lookup.isAccurate ? 'marked accurate' : 'accuracy uncertain'}${mismatch ? ` · book/runtime difference ${mismatch > 0 ? '+' : ''}${Math.round(mismatch)}s` : ''}</p>
+    </section>`;
+  }
+
+  if (validation) {
+    html += `<section class="hygiene-evidence"><h4>Transcript validation</h4>
+      <p class="hint">${escapeHtml(validation.summary || item.validation_summary || '')} · baseline ${escapeHtml(validation.baseline_source || '')} · ${formatDate(validation.generated_at)}${detail.validation_stale ? ' · stale after chapter changes' : ''}</p>
+      <div class="hygiene-validation-table-wrap"><table class="hygiene-validation-table"><thead><tr><th></th><th>chapter</th><th>current</th><th>evidence</th><th>suggested</th><th>Δ</th><th>status</th></tr></thead><tbody>`;
+    for (const entry of validation.entries || []) {
+      const correction = entry.status === 'correction';
+      const delta = entry.delta == null ? '—' : `${entry.delta >= 0 ? '+' : ''}${entry.delta.toFixed(1)}s`;
+      html += `<tr class="hygiene-validation-${escapeHtml(entry.status)}">
+        <td>${correction ? `<input type="checkbox" data-validation-index="${entry.index}" checked>` : ''}</td>
+        <td><strong>${entry.index + 1}. ${escapeHtml(entry.title)}</strong><small>${escapeHtml(entry.evidence_text || entry.reason || '')}</small></td>
+        <td>${formatPreciseChapterTime(entry.current_start)}</td>
+        <td>${entry.evidence_start == null ? '—' : formatPreciseChapterTime(entry.evidence_start)}</td>
+        <td>${entry.suggested_start == null ? '—' : formatPreciseChapterTime(entry.suggested_start)}</td>
+        <td>${delta}</td>
+        <td><span class="hygiene-badge hygiene-${correction ? 'warn' : entry.status === 'unchanged' ? 'good' : 'muted'}">${escapeHtml(entry.status.replace('_', ' '))}</span></td>
+      </tr>`;
+    }
+    html += '</tbody></table></div></section>';
+  } else {
+    html += '<section class="hygiene-evidence"><h4>Transcript validation</h4><p class="hint">No persisted validation yet. Validation is read-only until reviewed corrections are explicitly applied.</p></section>';
+  }
+
+  if ((state.hygiene.backups || []).length) {
+    html += '<details class="hygiene-chapter-detail"><summary>Chapter backups (' + state.hygiene.backups.length + ')</summary>';
+    for (const backup of state.hygiene.backups.slice(0, 8)) {
+      html += `<div class="hygiene-backup-row"><span>${formatDate(backup.created_at)} · ${escapeHtml(backup.reason)} · ${backup.chapters.length} chapters</span><button type="button" class="ghost" data-hygiene-action="restore-backup" data-backup-id="${escapeHtml(backup.id)}"${busy ? ' disabled' : ''}>restore</button></div>`;
+    }
+    html += '</details>';
+  }
+
+  const current = detail.chapters || [];
+  const provider = detail.lookup_chapters || [];
+  if (current.length || provider.length) {
+    const rows = Math.min(Math.max(current.length, provider.length), 80);
+    html += `<details class="hygiene-chapter-detail"><summary>Compare current and provider chapters (${current.length} current · ${provider.length} provider)</summary>
+      <table class="hygiene-validation-table"><thead><tr><th>#</th><th>current</th><th>provider</th></tr></thead><tbody>`;
+    for (let index = 0; index < rows; index++) {
+      const a = current[index];
+      const b = provider[index];
+      const delta = a && b ? b.start - a.start : null;
+      html += `<tr><td>${index + 1}</td>
+        <td>${a ? `${formatPreciseChapterTime(a.start)} · ${escapeHtml(a.title)}` : '—'}</td>
+        <td>${b ? `${formatPreciseChapterTime(b.start)} · ${escapeHtml(b.title)}${delta != null && Math.abs(delta) >= 1 ? ` <span class="hygiene-subtext">(${delta >= 0 ? '+' : ''}${delta.toFixed(1)}s)</span>` : ''}` : '—'}</td></tr>`;
+    }
+    html += '</tbody></table></details>';
+  }
+  el.hygieneInspector.className = 'hygiene-inspector';
+  el.hygieneInspector.innerHTML = html;
+}
+
+async function runHygieneAction(action, button) {
+  const detail = state.hygiene.detail;
+  const item = detail?.item;
+  if (!item || state.hygiene.busy) return;
+  const itemID = encodeURIComponent(item.item_id);
+  let path = '';
+  let body = {};
+  let confirmMessage = '';
+  switch (action) {
+    case 'match':
+      path = `/api/abs/items/${itemID}/match`;
+      body = { provider: 'audible', override_cover: false, override_details: false };
+      confirmMessage = `Ask Audiobookshelf to quick-match metadata for "${item.title}"? Existing cover/details will not be overwritten.`;
+      break;
+    case 'scan':
+      path = `/api/abs/items/${itemID}/scan`;
+      confirmMessage = `Ask Audiobookshelf to rescan "${item.title}"? This may rebuild its chapter list from embedded metadata or files.`;
+      break;
+    case 'lookup':
+      path = `/api/abs/items/${itemID}/chapter-lookup`;
+      body = {};
+      break;
+    case 'apply-lookup': {
+      path = `/api/abs/items/${itemID}/chapter-lookup/apply`;
+      const count = detail.lookup_chapters?.length || 0;
+      confirmMessage = `Replace Audiobookshelf chapters for "${item.title}" with ${count} provider chapters? The current list is backed up first.`;
+      break;
+    }
+    case 'validate':
+      path = `/api/abs/items/${itemID}/chapter-validation`;
+      body = { source: document.getElementById('hygieneValidationSource')?.value || 'auto' };
+      break;
+    case 'restore-backup': {
+      const backupID = button?.dataset.backupId;
+      if (!backupID) return;
+      path = `/api/abs/items/${itemID}/chapter-backups/${encodeURIComponent(backupID)}/restore`;
+      confirmMessage = 'Restore this chapter backup? The current ABS chapter list will first be saved as a new safety backup.';
+      break;
+    }
+    case 'apply-validation': {
+      path = `/api/abs/items/${itemID}/chapter-validation/apply`;
+      const indexes = [...el.hygieneInspector.querySelectorAll('[data-validation-index]:checked')].map(input => Number(input.dataset.validationIndex));
+      if (!indexes.length) {
+        toast('No correction rows selected', 'error');
+        return;
+      }
+      body = { indexes };
+      confirmMessage = `Apply ${indexes.length} reviewed chapter timestamp correction${indexes.length === 1 ? '' : 's'} to "${item.title}"? Current chapters are backed up first.`;
+      break;
+    }
+    default:
+      return;
+  }
+  if (confirmMessage && !window.confirm(confirmMessage)) return;
+  state.hygiene.busy = true;
+  renderHygieneBatchButtons();
+  const status = document.getElementById('hygieneActionStatus');
+  if (status) status.textContent = 'working…';
+  try {
+    const result = await api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (result.detail) {
+      state.hygiene.detail = result.detail;
+    } else if (result.validation) {
+      state.hygiene.detail = result.detail;
+    }
+    try {
+      const backups = await api(`/api/abs/items/${itemID}/chapter-backups`);
+      state.hygiene.backups = backups.backups || [];
+    } catch (_) {
+      state.hygiene.backups = [];
+    }
+    renderHygieneInspector();
+    toast(hygieneActionResultMessage(action, result), 'success');
+    loadChapterHygiene();
+  } catch (error) {
+    if (status) status.textContent = error.message;
+    toast(error.message, 'error');
+  } finally {
+    state.hygiene.busy = false;
+    renderHygieneBatchButtons();
+    if (state.hygiene.detail) renderHygieneInspector();
+  }
+}
+
+function hygieneActionResultMessage(action, result) {
+  if (action === 'lookup') {
+    return result.status === 'found' ? 'Provider chapters cached' : `Lookup finished: ${result.error || result.status}`;
+  }
+  if (action === 'validate') return `Validation ${result.status}: ${result.validation?.summary || ''}`;
+  if (action === 'apply-validation') return `${result.applied || 0} chapter corrections applied`;
+  if (action === 'apply-lookup') return result.status === 'unchanged' ? 'Provider chapters already match' : 'Provider chapters applied';
+  if (action === 'restore-backup') return result.status === 'unchanged' ? 'Backup already matches current chapters' : 'Chapter backup restored';
+  if (action === 'scan') return 'Audiobookshelf rescan complete';
+  if (action === 'match') return result.updated ? 'Metadata matched' : `Metadata match finished${result.warning ? `: ${result.warning}` : ''}`;
+  return 'Action complete';
+}
+
+async function batchHygiene(action) {
+  const ids = [...state.hygiene.selected];
+  if (!ids.length || state.hygiene.busy) return;
+  const isLookup = action === 'lookup';
+  const cap = isLookup ? 25 : 10;
+  if (ids.length > cap && !window.confirm(`This will process the first ${cap} selected books. Continue?`)) return;
+  const eligible = ids.filter(id => {
+    const item = hygieneItemById(id);
+    return item && (isLookup ? Boolean(item.asin) : Boolean(item.complete_job_id));
+  });
+  const work = eligible.slice(0, cap);
+  const ineligible = ids.length - eligible.length;
+  if (!work.length) {
+    el.hygieneBatchStatus.textContent = isLookup ? 'selected books have no ASIN' : 'selected books have no completed transcript';
+    return;
+  }
+  const skipNote = ineligible ? ` ${ineligible} selected book${ineligible === 1 ? ' is' : 's are'} ineligible and will be skipped.` : '';
+  if (!window.confirm(`${isLookup ? 'Look up provider chapters' : 'Validate chapters'} for ${work.length} books?${skipNote}`)) return;
+  state.hygiene.busy = true;
+  renderHygieneBatchButtons();
+  let succeeded = 0;
+  const failed = [];
+  for (const [index, id] of work.entries()) {
+    el.hygieneBatchStatus.textContent = `${isLookup ? 'lookup' : 'validation'} ${index + 1}/${work.length}: ${hygieneItemById(id)?.title || id}`;
+    try {
+      await api(`/api/abs/items/${encodeURIComponent(id)}/${isLookup ? 'chapter-lookup' : 'chapter-validation'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isLookup ? {} : { source: 'auto' }),
+      });
+      succeeded++;
+    } catch (error) {
+      failed.push(`${hygieneItemById(id)?.title || id}: ${error.message}`);
+    }
+  }
+  state.hygiene.busy = false;
+  el.hygieneBatchStatus.textContent = `${succeeded}/${work.length} completed${failed.length ? ` · ${failed.length} failed` : ''}${ineligible ? ` · ${ineligible} skipped` : ''}`;
+  if (failed.length) el.hygieneBatchStatus.title = failed.join('\n');
+  toast(`${succeeded}/${work.length} chapter ${isLookup ? 'lookups' : 'validations'} completed`, succeeded ? 'success' : 'error');
+  renderHygieneBatchButtons();
+  loadChapterHygiene();
+}
+
 function setSettingsOpen(open) {
   el.settingsModal.classList.toggle('hidden', !open);
   el.settingsToggle.setAttribute('aria-expanded', String(open));
@@ -2054,6 +2587,11 @@ async function loadABS() {
     el.absLibraries.innerHTML = state.abs.libraries.map(library => `
       <option value="${escapeHtml(library.id)}">${escapeHtml(library.name)}</option>
     `).join('');
+    const selectedHygieneLibrary = el.hygieneLibrary.value;
+    el.hygieneLibrary.innerHTML = '<option value="">all libraries</option>' + state.abs.libraries.map(library => `
+      <option value="${escapeHtml(library.id)}">${escapeHtml(library.name)}</option>
+    `).join('');
+    el.hygieneLibrary.value = selectedHygieneLibrary;
     if (state.abs.libraries.length) {
       await searchABSBooks();
     } else {
@@ -2465,6 +3003,7 @@ function wireEvents() {
   el.workflowTranscribe.addEventListener('click', () => setWorkflow('transcribe'));
   el.workflowAudiobookshelf.addEventListener('click', () => setWorkflow('audiobookshelf'));
   el.workflowLibrary.addEventListener('click', () => setWorkflow('library'));
+  el.workflowChapters.addEventListener('click', () => setWorkflow('chapters'));
   el.inventoryScan.addEventListener('click', startInventoryScan);
   el.inventoryFilter.addEventListener('change', () => { state.inventory.selected.clear(); loadInventory(); });
   el.inventoryEbookFilter.addEventListener('change', renderInventory);
@@ -2493,7 +3032,7 @@ function wireEvents() {
     else state.inventory.selected.delete(checkbox.dataset.selectItem);
     renderInventoryBatchButton();
   });
-  for (const th of document.querySelectorAll('.inventory-table th.sortable')) {
+  for (const th of document.querySelectorAll('.inventory-table th.sortable[data-sort]')) {
     th.addEventListener('click', () => {
       const key = th.dataset.sort;
       if (state.inventory.sort.key === key) {
@@ -2502,6 +3041,17 @@ function wireEvents() {
         state.inventory.sort = { key, dir: 1 };
       }
       renderInventory();
+    });
+  }
+  for (const th of document.querySelectorAll('.hygiene-table th.sortable[data-hygiene-sort]')) {
+    th.addEventListener('click', () => {
+      const key = th.dataset.hygieneSort;
+      if (state.hygiene.sort.key === key) {
+        state.hygiene.sort.dir *= -1;
+      } else {
+        state.hygiene.sort = { key, dir: 1 };
+      }
+      renderChapterHygiene();
     });
   }
   el.inventorySelectMissing.addEventListener('click', () => {
@@ -2513,6 +3063,56 @@ function wireEvents() {
     renderInventory();
   });
   el.inventoryTranscribeSelected.addEventListener('click', batchTranscribeSelected);
+  el.hygieneScan.addEventListener('click', async () => {
+    el.hygieneScan.disabled = true;
+    try {
+      await api('/api/inventory/scan', { method: 'POST' });
+      state.hygiene.scanning = true;
+      renderChapterHygiene();
+      setTimeout(loadChapterHygiene, 1200);
+    } catch (error) {
+      el.hygieneStatus.textContent = `scan failed to start: ${error.message}`;
+      el.hygieneScan.disabled = false;
+    }
+  });
+  el.hygieneFilter.addEventListener('change', () => { state.hygiene.selected.clear(); loadChapterHygiene(); });
+  el.hygieneLibrary.addEventListener('change', () => { state.hygiene.selected.clear(); loadChapterHygiene(); });
+  let hygieneSearchDebounce = null;
+  el.hygieneSearch.addEventListener('input', () => {
+    clearTimeout(hygieneSearchDebounce);
+    hygieneSearchDebounce = setTimeout(renderChapterHygiene, 160);
+  });
+  el.hygieneSelectVisible.addEventListener('change', () => {
+    for (const item of state.hygiene.visible || []) {
+      if (el.hygieneSelectVisible.checked) state.hygiene.selected.add(item.item_id);
+      else state.hygiene.selected.delete(item.item_id);
+    }
+    renderChapterHygiene();
+  });
+  el.hygieneTableBody.addEventListener('click', (event) => {
+    if (event.target.closest('input')) return;
+    const row = event.target.closest('[data-hygiene-item]');
+    if (row) selectHygieneItem(row.dataset.hygieneItem);
+  });
+  el.hygieneTableBody.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const row = event.target.closest('[data-hygiene-item]');
+    if (row) selectHygieneItem(row.dataset.hygieneItem);
+  });
+  el.hygieneTableBody.addEventListener('change', (event) => {
+    const checkbox = event.target.closest('input[data-hygiene-select]');
+    if (!checkbox) return;
+    if (checkbox.checked) state.hygiene.selected.add(checkbox.dataset.hygieneSelect);
+    else state.hygiene.selected.delete(checkbox.dataset.hygieneSelect);
+    renderHygieneBatchButtons();
+  });
+  el.hygieneInspector.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-hygiene-action]');
+    if (!button || button.disabled) return;
+    runHygieneAction(button.dataset.hygieneAction, button);
+  });
+  el.hygieneLookupSelected.addEventListener('click', () => batchHygiene('lookup'));
+  el.hygieneValidateSelected.addEventListener('click', () => batchHygiene('validate'));
   el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
   el.correctionsToggle.addEventListener('click', () => {
     state.correctionsExpanded = !state.correctionsExpanded;
@@ -2575,9 +3175,9 @@ function wireEvents() {
       if (!el.settingsModal.classList.contains('hidden')) setSettingsOpen(false);
       return;
     }
-    if (event.key === '/' && state.workflow === 'library' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+    if (event.key === '/' && (state.workflow === 'library' || state.workflow === 'chapters') && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
       event.preventDefault();
-      el.inventorySearch.focus();
+      (state.workflow === 'library' ? el.inventorySearch : el.hygieneSearch).focus();
     }
   });
   document.addEventListener('visibilitychange', () => {

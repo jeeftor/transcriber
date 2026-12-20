@@ -27,6 +27,7 @@
       <button id="workflowTranscribe" type="button" role="tab" aria-selected="true" data-workflow="transcribe">Transcribe</button>
       <button id="workflowAudiobookshelf" type="button" role="tab" aria-selected="false" data-workflow="audiobookshelf">Audiobookshelf</button>
       <button id="workflowLibrary" type="button" role="tab" aria-selected="false" data-workflow="library">Library coverage</button>
+      <button id="workflowChapters" type="button" role="tab" aria-selected="false" data-workflow="chapters">Chapter hygiene</button>
     </div>
     <button id="settingsToggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="settingsModal">Settings</button>
   </nav>
@@ -126,6 +127,43 @@
       </section>
 
 
+      <section id="chapterHygieneCard" class="card hidden">
+        <div class="card-heading">
+          <h2>Chapter hygiene</h2>
+          <span class="eyebrow">Audiobookshelf</span>
+        </div>
+        <div id="hygieneStatus" class="upload-status">chapter inventory not scanned yet</div>
+        <button id="hygieneScan" class="primary">Scan library</button>
+        <label class="field">
+          <span>Focus</span>
+          <select id="hygieneFilter">
+            <option value="attention">needs attention</option>
+            <option value="lookup-candidates">lookup candidates</option>
+            <option value="file">file-generated chapters</option>
+            <option value="none">no chapters</option>
+            <option value="metadata">structured metadata</option>
+            <option value="lookup-found">provider chapters found</option>
+            <option value="needs-validation">ready to validate</option>
+            <option value="validation">validation run</option>
+            <option value="all">all books</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Library</span>
+          <select id="hygieneLibrary"><option value="">all libraries</option></select>
+        </label>
+        <label class="field">
+          <span>Search</span>
+          <input id="hygieneSearch" type="text" placeholder="Title, author, or ASIN…">
+        </label>
+        <div class="inventory-batch">
+          <button id="hygieneLookupSelected" type="button" class="ghost" disabled>lookup selected</button>
+          <button id="hygieneValidateSelected" type="button" class="ghost" disabled>validate selected</button>
+        </div>
+        <div id="hygieneBatchStatus" class="upload-status"></div>
+      </section>
+
+
       <section class="card jobs-card">
         <div class="card-heading">
           <h2>Jobs</h2>
@@ -161,6 +199,35 @@
             <tbody id="inventoryTableBody"></tbody>
           </table>
           <div id="inventoryEmpty" class="empty-detail hidden">No books match this filter.</div>
+        </div>
+      </div>
+      <div id="chapterHygienePanel" class="hygiene-panel hidden">
+        <div class="detail-header">
+          <div>
+            <h2>Audiobookshelf chapter hygiene</h2>
+            <p class="hint">Find file-generated or missing chapters, fetch provider chapter metadata through Audiobookshelf, validate timestamps against completed transcripts, and publish reviewed corrections with backups.</p>
+          </div>
+        </div>
+        <div id="hygieneStats" class="hygiene-stats"></div>
+        <div class="hygiene-layout">
+          <div class="hygiene-table-wrap">
+            <table class="inventory-table hygiene-table">
+              <thead><tr>
+                <th class="inventory-check"><input id="hygieneSelectVisible" type="checkbox" title="select visible rows"></th>
+                <th data-hygiene-sort="title" class="sortable">Book</th>
+                <th data-hygiene-sort="chapters" class="sortable">Chapters</th>
+                <th data-hygiene-sort="asin" class="sortable">ASIN</th>
+                <th data-hygiene-sort="lookup" class="sortable">Lookup</th>
+                <th data-hygiene-sort="validation" class="sortable">Validation</th>
+              </tr></thead>
+              <tbody id="hygieneTableBody"></tbody>
+            </table>
+            <div id="hygieneEmpty" class="empty-detail hidden">No books match this focus.</div>
+          </div>
+          <aside id="hygieneInspector" class="hygiene-inspector hygiene-inspector-empty">
+            <h3>Book chapter tools</h3>
+            <p class="hint">Select a row to inspect current chapters, provider lookup evidence, transcript validation, and guarded write actions.</p>
+          </aside>
         </div>
       </div>
       <div id="emptyDetail" class="empty-detail">

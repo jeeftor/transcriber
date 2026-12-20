@@ -272,7 +272,10 @@ func (s *Scanner) scanItem(ctx context.Context, library abs.Library, itemID stri
 		coverage.AudioFiles, coverage.CompleteFiles, coverage.MissingVTT, coverage.MissingSRT, hasEbook,
 		fingerprint, class, time.Now().Unix(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	return recordChapterHygiene(ctx, s.db, library, item)
 }
 
 func (s *Scanner) pruneMissing(scanned map[string]bool) error {
@@ -312,6 +315,9 @@ func (s *Scanner) pruneMissing(scanned map[string]bool) error {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM ebook_items WHERE item_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM chapter_hygiene_items WHERE item_id=?`, id); err != nil {
 			return err
 		}
 	}

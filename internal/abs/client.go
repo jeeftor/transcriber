@@ -282,3 +282,58 @@ func (c *Client) UpdateChapters(ctx context.Context, itemID string, chapters []C
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
 }
+
+// SearchChapters asks Audiobookshelf's provider integration for Audible
+// chapter data. Region is Audiobookshelf's lowercase region code; empty means
+// the server default (us in current Audiobookshelf versions).
+func (c *Client) SearchChapters(ctx context.Context, asin, region string) (*ChapterLookup, error) {
+	asin = strings.TrimSpace(asin)
+	if asin == "" {
+		return nil, fmt.Errorf("asin is empty")
+	}
+	if region == "" {
+		region = "us"
+	}
+	path := "/api/search/chapters?asin=" + url.QueryEscape(asin) + "&region=" + url.QueryEscape(region)
+	var result ChapterLookup
+	if err := c.getJSON(ctx, path, &result); err != nil {
+		return nil, err
+	}
+	if result.Error != "" {
+		return &result, fmt.Errorf("chapter lookup unavailable: %s", result.Error)
+	}
+	if len(result.Chapters) == 0 {
+		return &result, fmt.Errorf("chapter lookup returned no chapters")
+	}
+	return &result, nil
+}
+
+// MatchItem asks Audiobookshelf to quick-match one book against a metadata
+// provider. This can update the item metadata in Audiobookshelf; callers must
+// treat it as a mutation and obtain user confirmation in interactive flows.
+func (c *Client) MatchItem(ctx context.Context, itemID, provider string, overrideCover, overrideDetails bool) (*MatchResult, error) {
+	provider = strings.TrimSpace(provider)
+	if provider == "" {
+		provider = "audible"
+	}
+	payload, err := json.Marshal(map[string]any{
+		"provider":        provider,
+		"overrideCover":   overrideCover,
+		"overrideDetails": overrideDetails,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	resp, err := c.do(ctx, http.MethodPost, "/api/items/"+url.PathEscape(itemID)+"/match", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var result MatchResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode match response: %w", err)
+	}
+	return &result, nil
+}

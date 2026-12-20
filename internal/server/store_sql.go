@@ -65,6 +65,10 @@ func openStoreDB(dir string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create ebook schema: %w", err)
 	}
+	if err := ensureChapterHygieneSchema(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("create chapter hygiene schema: %w", err)
+	}
 	return db, nil
 }
 

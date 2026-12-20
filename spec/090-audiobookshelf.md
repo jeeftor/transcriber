@@ -1,11 +1,11 @@
 # Audiobookshelf Integration Specification
 
-Status: browse/import/publish implemented; chapter upload specified  
+Status: browse/import/publish, chapter upload, provider lookup, metadata actions, backups, and hygiene dashboard implemented
 Parent: [000-master.md](000-master.md)
 
 ## Purpose
 
-Integrate with Audiobookshelf so users can select existing audiobook library items, transcribe their audio files, publish compatible transcript sidecars, and eventually upload reviewed chapter metadata.
+Integrate with Audiobookshelf so users can select existing audiobook library items, transcribe their audio files, publish compatible transcript sidecars, upload reviewed chapter metadata, and operate a conservative chapter-hygiene workflow.
 
 ## Important platform constraints
 
@@ -18,7 +18,7 @@ Audiobookshelf currently has no native transcript or subtitle object. It does su
 
 AudioBooth can consume `.vtt` and `.srt` sidecars when they are stored next to same-named audio files and visible in Audiobookshelf `libraryFiles` after scan.
 
-## ABS-1: API client — partial (implemented except chapter update)
+## ABS-1: API client — implemented
 
 The server implements an Audiobookshelf client supporting:
 
@@ -29,7 +29,9 @@ The server implements an Audiobookshelf client supporting:
 - expanded item lookup
 - streaming file download through `/api/items/{itemID}/file/{ino}`
 - item scan through `POST /api/items/{itemID}/scan`
-- chapter update through `POST /api/items/{itemID}/chapters` — specified for the chapter milestone, not yet implemented
+- chapter update through `POST /api/items/{itemID}/chapters`
+- ASIN-backed provider chapter lookup through `GET /api/search/chapters`
+- quick metadata matching through `POST /api/items/{itemID}/match`
 
 Credentials are server-side secrets and never exposed through browser API responses.
 
@@ -96,6 +98,10 @@ Absolute local filesystem paths shall not be exposed through public job API resp
 
 ## ABS-7: Chapter mutation safety
 
-Chapter update is a destructive metadata replacement operation. Initial implementation shall require explicit user review/confirmation. Before upload, existing Audiobookshelf chapters shall be fetched and preserved as a backup artifact.
+Chapter update is a destructive metadata replacement operation. It requires explicit user review/confirmation. Before upload, existing Audiobookshelf chapters shall be fetched and preserved as a backup artifact.
 
-Chapter upload compares the current playable files with the job's recorded source metadata, checks mounted audio even before an Audiobookshelf rescan, and validates chapter intervals against the current media duration when available. Each attempt writes a unique atomic backup. To restore, review the backup's item ID and chapter list, then submit those chapters for that same item through a completed job whose audio still matches.
+The original job-upload path compares the current playable files with the job's recorded source metadata, checks mounted audio even before an Audiobookshelf rescan, and validates chapter intervals against the current media duration when available. Each attempt writes a unique atomic backup.
+
+The chapter-hygiene dashboard uses a separate SQLite backup table keyed by item so backups remain reviewable after job input artifacts expire. Provider lookup application, validation correction application, and backup restore all validate intervals and media duration before writing. Restore is backup-first as well: the list being replaced is preserved as a pre-restore safety backup. Chapter mutations are never performed by nightly automation.
+
+Detailed reconciliation semantics are in [060-chapters.md](060-chapters.md). API routes are in [030-api.md](030-api.md).

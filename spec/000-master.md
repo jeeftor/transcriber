@@ -1,7 +1,7 @@
 # Transcriber — Master Specification
 
 Status: living specification  
-Last updated: 2026-12-17
+Last updated: 2026-12-20
 
 This project uses spec-driven development. Significant behavior changes should be specified here before or alongside implementation. Implementation notes and ad-hoc decisions must not become the only record of intended behavior.
 
@@ -20,7 +20,7 @@ The implemented foundation accepts one or more audio files through a browser UI,
 | [030-api.md](030-api.md) | HTTP API contract |
 | [040-ui.md](040-ui.md) | Browser UI behavior and usability requirements |
 | [050-deployment.md](050-deployment.md) | Runtime, Docker, deployment, security exposure |
-| [060-chapters.md](060-chapters.md) | Future chapter detection and Audiobookshelf integration |
+| [060-chapters.md](060-chapters.md) | Chapter detection, transcript reconciliation, provider lookup, backup/restore, and hygiene dashboard |
 | [070-milestones.md](070-milestones.md) | Milestone scope, acceptance criteria, and implementation status |
 | [080-output-formats.md](080-output-formats.md) | Authoritative JSON, merged artifacts, per-file sidecars, VTT/SRT semantics |
 | [090-audiobookshelf.md](090-audiobookshelf.md) | Audiobookshelf item import, sidecar publishing, scans, and chapter upload safety |
@@ -70,7 +70,7 @@ The repository implements the core transcription, Audiobookshelf, and deployment
 - User-triggered exact-basename `.vtt`/`.srt` sidecar publishing with atomic writes, overwrite control, path validation under configured library roots, and post-publish item scan; live-validated on a small multi-file Audiobookshelf item
 - Browser playback verification: range-enabled per-file audio streaming, clickable transcript seeking, and active segment highlighting
 - SQLite job history, paged job summaries, coverage scans, batch queueing, optional automation, and artifact retention
-- Chapter detection and reviewed backup-first upload, plus EPUB vocabulary correction and auditable corrected artifacts
+- Chapter detection and reviewed backup-first upload, provider chapter lookup, transcript-backed validation/reconciliation, backup/restore, and a chapter-hygiene dashboard, plus EPUB vocabulary correction and auditable corrected artifacts
 - A multi-architecture Alpine image with a static non-root server, ffmpeg, liveness, and release checks
 - Read-only `transcriber-inventory` CLI for Audiobookshelf sidecar coverage reports
 - Initial `transcriber-bench` CLI for backend throughput/quality measurements
