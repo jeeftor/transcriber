@@ -147,6 +147,11 @@ func (c *Client) AllLibraryItems(ctx context.Context, libraryID string) ([]Libra
 }
 
 // SearchLibrary searches a library using Audiobookshelf's library search API.
+// Audiobookshelf matches only titles, subtitles, and identifiers in its book
+// bucket: author matches arrive as bare author entities and series matches as
+// series objects with embedded books. Both are merged here so that searching
+// an author or series name surfaces the actual audiobooks, with title matches
+// first and duplicates removed.
 func (c *Client) SearchLibrary(ctx context.Context, libraryID, query string) ([]LibraryItem, error) {
 	path := fmt.Sprintf("/api/libraries/%s/search?q=%s", url.PathEscape(libraryID), url.QueryEscape(query))
 	var result struct {
@@ -154,6 +159,13 @@ func (c *Client) SearchLibrary(ctx context.Context, libraryID, query string) ([]
 		Book    []struct {
 			LibraryItem LibraryItem `json:"libraryItem"`
 		} `json:"book"`
+		Authors []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"authors"`
+		Series []struct {
+			Books []LibraryItem `json:"books"`
+		} `json:"series"`
 	}
 	if err := c.getJSON(ctx, path, &result); err != nil {
 		return nil, err
@@ -161,11 +173,53 @@ func (c *Client) SearchLibrary(ctx context.Context, libraryID, query string) ([]
 	if len(result.Results) > 0 {
 		return result.Results, nil
 	}
+
+	seen := map[string]bool{}
 	items := make([]LibraryItem, 0, len(result.Book))
+	merge := func(item LibraryItem) {
+		if item.ID == "" || seen[item.ID] {
+			return
+		}
+		seen[item.ID] = true
+		items = append(items, item)
+	}
 	for _, match := range result.Book {
-		items = append(items, match.LibraryItem)
+		merge(match.LibraryItem)
+	}
+
+	// Author books need one follow-up request per author. Cap the fan-out so a
+	// broad query cannot explode into dozens of lookups; failed lookups are
+	// skipped because partial results beat an error in a search-as-you-type UI.
+	const authorFetchCap = 3
+	for i, author := range result.Authors {
+		if i >= authorFetchCap {
+			break
+		}
+		books, err := c.AuthorItems(ctx, author.ID)
+		if err != nil {
+			continue
+		}
+		for _, book := range books {
+			merge(book)
+		}
+	}
+	for _, series := range result.Series {
+		for _, book := range series.Books {
+			merge(book)
+		}
 	}
 	return items, nil
+}
+
+// AuthorItems returns the library items written by one author.
+func (c *Client) AuthorItems(ctx context.Context, authorID string) ([]LibraryItem, error) {
+	var result struct {
+		LibraryItems []LibraryItem `json:"libraryItems"`
+	}
+	if err := c.getJSON(ctx, "/api/authors/"+url.PathEscape(authorID)+"?include=items", &result); err != nil {
+		return nil, err
+	}
+	return result.LibraryItems, nil
 }
 
 // Item returns one expanded library item.

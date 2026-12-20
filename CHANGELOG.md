@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix Audiobookshelf search finding nothing for author or series names: Audiobookshelf returns those matches in separate buckets, which are now merged into results (books by matched authors are looked up and included, deduplicated with title matches).
+
 ## 0.15.0
 
 - Reorganize the job detail around a book pipeline card: transcription, EPUB pairing, corrections, chapters, and sidecar publishing each show their state, last-completed time, and actions in one place. EPUB pairing is now reachable from the job detail, corrections warn when the pairing changed since they ran, and detail sections follow lifecycle order.
