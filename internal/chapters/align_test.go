@@ -134,3 +134,34 @@ func TestObserveHeadingsRejectsCrossSegmentDeterminerContext(t *testing.T) {
 		t.Fatalf("cross-segment narrative object became heading: %+v", observations)
 	}
 }
+
+func TestObserveHeadingsRejectsBareOrdinalNarration(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 30, Segments: []transcribe.Segment{
+		{Start: 0, End: 8, Text: "prior narration", Words: []transcribe.Word{{Word: "prior", Start: 0, End: 3}, {Word: "narration", Start: 3, End: 8}}},
+		{Start: 10, End: 11, Text: "One.", Words: []transcribe.Word{{Word: "One.", Start: 10, End: 11}}},
+		{Start: 13, End: 18, Text: "the story continues", Words: []transcribe.Word{{Word: "the", Start: 13, End: 14}, {Word: "story", Start: 14, End: 18}}},
+	}}
+	// Bare ordinals are too ambiguous in ordinary narration ("one", the pronoun
+	// "I", dates, quantities) to serve as standalone structural evidence. Books
+	// whose provider titles are bare numbers should use provider metadata as the
+	// baseline plus pause evidence, not invented transcript headings.
+	if observations := ObserveHeadings(transcript); len(observations) != 0 {
+		t.Fatalf("bare ordinal became heading evidence: %+v", observations)
+	}
+}
+
+func TestObserveHeadingsJoinsSplitChapterOrdinal(t *testing.T) {
+	transcript := transcribe.Transcript{Duration: 20, Segments: []transcribe.Segment{
+		{Start: 0, End: 4, Text: "prior narration", Words: []transcribe.Word{{Word: "prior", Start: 0, End: 2}, {Word: "narration", Start: 2, End: 4}}},
+		{Start: 6, End: 6.5, Text: "Chapter", Words: []transcribe.Word{{Word: "Chapter", Start: 6, End: 6.5}}},
+		{Start: 6.8, End: 7.4, Text: "Twelve", Words: []transcribe.Word{{Word: "Twelve", Start: 6.8, End: 7.4}}},
+		{Start: 9, End: 12, Text: "narration resumes", Words: []transcribe.Word{{Word: "narration", Start: 9, End: 10}, {Word: "resumes", Start: 10, End: 12}}},
+	}}
+	observations := ObserveHeadings(transcript)
+	if len(observations) != 1 {
+		t.Fatalf("split ordinal observations = %+v", observations)
+	}
+	if observations[0].Ordinal != 12 || observations[0].Text != "Chapter Twelve" || observations[0].End != 7.4 {
+		t.Fatalf("split ordinal was not joined: %+v", observations[0])
+	}
+}

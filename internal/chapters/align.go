@@ -237,6 +237,13 @@ func parseRoman(text string) int {
 	return total
 }
 
+func firstWordInSegment(words []timedWord, index int) bool {
+	if index <= 0 || index >= len(words) {
+		return true
+	}
+	return words[index-1].segmentIndex != words[index].segmentIndex
+}
+
 // ObserveHeadings extracts conservative spoken-heading evidence. A chapter
 // reference in ordinary narration usually fails because it is embedded in a
 // dense segment and lacks pause context. Real announcements are typically at
@@ -253,12 +260,20 @@ func ObserveHeadings(transcript transcribe.Transcript) []HeadingObservation {
 		end := word.end
 		phrase := word.text
 		consumed := index
-		if index+1 < len(words) && words[index+1].segmentIndex == word.segmentIndex {
-			if value := ParseOrdinal(words[index+1].normalized); value > 0 {
-				ordinal = value
-				end = words[index+1].end
-				phrase += " " + words[index+1].text
-				consumed = index + 1
+		if index+1 < len(words) {
+			next := words[index+1]
+			splitGap := next.start - word.end
+			// Recognizers sometimes split "Chapter" and "Twelve" into adjacent
+			// segments. Join that shape only when the ordinal opens the next
+			// segment and the acoustic gap is plausibly inside one announcement.
+			adjacentOrdinalSegment := firstWordInSegment(words, index+1) && splitGap >= 0 && splitGap <= 2
+			if next.segmentIndex == word.segmentIndex || adjacentOrdinalSegment {
+				if value := ParseOrdinal(next.normalized); value > 0 {
+					ordinal = value
+					end = next.end
+					phrase += " " + next.text
+					consumed = index + 1
+				}
 			}
 		}
 		// Hyphenated compounds can be tokenized as two words by some backends
