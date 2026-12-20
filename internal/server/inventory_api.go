@@ -159,5 +159,16 @@ func (s *Server) scannerStatus() (bool, time.Time, string) {
 	if s.scanner == nil {
 		return false, time.Time{}, ""
 	}
-	return s.scanner.Status()
+	scanning, lastScan, lastError := s.scanner.Status()
+	// In-memory scan state is lost on restart, but every inventory row carries
+	// its scan time. Falling back to the newest persisted row keeps the
+	// reported scan age truthful across restarts.
+	if lastScan.IsZero() && s.manager != nil {
+		var maxScan int64
+		row := s.manager.Store().DB().QueryRow(`SELECT COALESCE(MAX(last_scan),0) FROM inventory_items`)
+		if err := row.Scan(&maxScan); err == nil && maxScan > 0 {
+			lastScan = time.Unix(maxScan, 0)
+		}
+	}
+	return scanning, lastScan, lastError
 }

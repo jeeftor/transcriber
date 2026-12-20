@@ -11,6 +11,8 @@ Gradually generate missing transcript sidecars for an Audiobookshelf library wit
 
 Implemented partial: `cmd/transcriber-inventory` scans configured Audiobookshelf book libraries through the API, expands items concurrently, matches same-basename `.vtt`/`.srt` entries in `libraryFiles`, and emits table or JSON coverage summaries. It is read-only and currently classifies present/missing coverage plus ebook presence; it does not yet track stale fingerprints, active jobs, or automatic backoff state.
 
+The scan scheduler is always-on whenever Audiobookshelf is configured, independent of the automation enabled flag: scanning is read-only against Audiobookshelf, so coverage inventory and chapter-hygiene snapshots refresh on the configured scan interval even for operators who never opt into automatic transcription. Only job creation, backoff aftermath, and auto-publish are gated by `automation.enabled`. The reported scan time falls back to the newest persisted inventory row so scan age stays truthful across server restarts, and the chapter hygiene dashboard warns when scan data is older than the scan interval.
+
 The server scans configured Audiobookshelf libraries and classifies audiobook items/files as:
 
 - transcript missing

@@ -17,6 +17,7 @@ type chapterHygieneListResponse struct {
 	Summary   ChapterHygieneSummary `json:"summary"`
 	Items     []ChapterHygieneItem  `json:"items"`
 	Scanning  bool                  `json:"scanning"`
+	ScanStale bool                  `json:"scan_stale,omitempty"`
 	LastScan  string                `json:"last_scan,omitempty"`
 	LastError string                `json:"last_error,omitempty"`
 }
@@ -50,6 +51,13 @@ func (s *Server) handleChapterHygiene(w http.ResponseWriter, r *http.Request) {
 	response := chapterHygieneListResponse{Summary: summary, Items: items, Scanning: scanning, LastError: lastError}
 	if !lastScan.IsZero() {
 		response.LastScan = lastScan.UTC().Format("2006-01-02T15:04:05Z")
+		// Snapshots older than the scan interval mean the periodic scheduler is
+		// not keeping up — usually because the server was restarted recently or
+		// the interval is misconfigured — so the dashboard may be missing
+		// chapter changes made inside Audiobookshelf.
+		if s.config.ScanInterval > 0 && time.Since(lastScan) > s.config.ScanInterval {
+			response.ScanStale = true
+		}
 	}
 	writeJSON(w, http.StatusOK, response)
 }
