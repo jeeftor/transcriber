@@ -54,7 +54,7 @@ async function main() {
   const audio = fixtureWAV();
   await fs.writeFile(audioPath, audio);
   await fs.writeFile(path.join(library, 'Fixture.cue'), 'TRACK 1 AUDIO\n  TITLE "Opening"\n  INDEX 01 00:00:00\nTRACK 2 AUDIO\n  TITLE "Ending"\n  INDEX 01 00:03:00\n');
-  const metadata = { title: 'Fixture Book', authorName: 'Fixture Author' };
+  const metadata = { title: 'Fixture Book', authorName: 'Fixture Author', asin: 'B00000000X' };
   const book = { id: 'audio', libraryId: 'audio-library', media: {
     metadata, duration: 6, numAudioFiles: 1,
     audioFiles: [{ ino: 'audio-file', index: 1, duration: 6, metadata: { filename: 'Fixture.wav', path: audioPath, size: audio.length } }],
@@ -101,6 +101,11 @@ async function main() {
         { id: 'book-library', name: 'Books', mediaType: 'book' },
       ] },
       '/api/libraries/audio-library/items': { results: [book], total: 1 },
+      '/api/libraries/book-library/items': { results: [ebook], total: 1 },
+      '/api/search/chapters': { asin: 'B00000000X', isAccurate: true, runtimeLengthSec: 6, runtimeLengthMs: 6000, chapters: [
+        { lengthMs: 3000, startOffsetMs: 0, startOffsetSec: 0, title: 'Part 1' },
+        { lengthMs: 3000, startOffsetMs: 3000, startOffsetSec: 3, title: 'Part 2' },
+      ] },
       '/api/libraries/book-library/search': { book: [{ libraryItem: ebook }] },
       '/api/items/audio': book,
       '/api/items/ebook': ebook,
@@ -158,6 +163,22 @@ async function main() {
       }
       await route.fulfill({ response, json: payload });
     });
+    // Chapter hygiene batch workflow while the book still carries its single
+    // scanner-generated chapter: scan the library, select the row, then batch
+    // lookup and batch apply. Apply must upload the provider chapters through
+    // the same backup-first per-book endpoint the rows use individually.
+    await page.goto(`${url}/#/chapters`);
+    await page.locator('#hygieneScan').click();
+    const hygieneRow = page.locator('#hygieneTableBody tr', { hasText: 'Fixture Book' });
+    await hygieneRow.waitFor();
+    await hygieneRow.locator('input[data-hygiene-select]').click();
+    await page.locator('#hygieneLookupSelected').click();
+    await page.locator('#hygieneBatchStatus').filter({ hasText: /1\/1 completed/ }).waitFor();
+    await page.locator('#hygieneApplySelected').click();
+    await page.locator('#hygieneBatchStatus').filter({ hasText: /1\/1 completed/ }).waitFor();
+    assert.equal(publishedChapters?.[0]?.title, 'Part 1', 'batch apply should upload provider chapters');
+    assert.equal(publishedChapters?.[1]?.title, 'Part 2');
+
     await page.goto(`${url}/#audiobookshelf`);
     await page.getByRole('button', { name: /Fixture Book/ }).click();
     const image = page.locator('.abs-book-cover');
@@ -230,7 +251,7 @@ async function main() {
     const restored = await fetch(`${restoredURL}/api/jobs/${id}/transcript`);
     assert.ok(restored.ok);
     assert.match(await restored.text(), /fixture transcript/);
-    console.log('Verified Audiobookshelf selection and pairing, cancellation and retry, chapter update and backup, sidecar publication, correction-triggered publish staleness and republish, and restore into a fresh server.');
+    console.log('Verified chapter hygiene batch scan/lookup/apply, Audiobookshelf selection and pairing, cancellation and retry, chapter update and backup, sidecar publication, correction-triggered publish staleness and republish, and restore into a fresh server.');
   } finally {
     if (browser) await browser.close();
     await stop();

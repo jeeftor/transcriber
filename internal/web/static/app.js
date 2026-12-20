@@ -91,6 +91,7 @@ const el = {
   hygieneSearch: document.getElementById('hygieneSearch'),
   hygieneLookupSelected: document.getElementById('hygieneLookupSelected'),
   hygieneValidateSelected: document.getElementById('hygieneValidateSelected'),
+  hygieneApplySelected: document.getElementById('hygieneApplySelected'),
   hygieneBatchStatus: document.getElementById('hygieneBatchStatus'),
   hygieneSelectVisible: document.getElementById('hygieneSelectVisible'),
   hygieneTableBody: document.getElementById('hygieneTableBody'),
@@ -1891,6 +1892,8 @@ function renderHygieneBatchButtons() {
   el.hygieneValidateSelected.disabled = count === 0 || state.hygiene.busy;
   el.hygieneLookupSelected.textContent = count ? `lookup selected (${count})` : 'lookup selected';
   el.hygieneValidateSelected.textContent = count ? `validate selected (${count})` : 'validate selected';
+  el.hygieneApplySelected.disabled = count === 0 || state.hygiene.busy;
+  el.hygieneApplySelected.textContent = count ? `apply selected (${count})` : 'apply selected';
   const visible = state.hygiene.visible || [];
   const selectedVisible = visible.filter(item => state.hygiene.selected.has(item.item_id)).length;
   el.hygieneSelectVisible.checked = visible.length > 0 && selectedVisible === visible.length;
@@ -2124,45 +2127,86 @@ function hygieneActionResultMessage(action, result) {
   return 'Action complete';
 }
 
+// Batch hygiene actions iterate the per-book server endpoints so every
+// mutation keeps its single-book validation, backup, and refresh behavior.
+// Apply is deliberately narrow: only books whose own chapter list is absent
+// or structurally file-generated and whose provider lookup already succeeded.
+// Books with real metadata chapters are never batch-overwritten, and the
+// server re-validates runtime/structure before every write regardless.
+const hygieneBatchActions = {
+  lookup: {
+    cap: 25,
+    verb: 'lookup',
+    endpoint: 'chapter-lookup',
+    body: () => ({}),
+    eligible: item => Boolean(item.asin),
+    ineligible: 'selected books have no ASIN',
+    confirm: 'Look up provider chapters',
+    done: 'lookups',
+  },
+  validate: {
+    cap: 10,
+    verb: 'validation',
+    endpoint: 'chapter-validation',
+    body: () => ({ source: 'auto' }),
+    eligible: item => Boolean(item.complete_job_id),
+    ineligible: 'selected books have no completed transcript',
+    confirm: 'Validate chapters',
+    done: 'validations',
+  },
+  apply: {
+    cap: 25,
+    verb: 'apply',
+    endpoint: 'chapter-lookup/apply',
+    body: () => ({}),
+    eligible: item => item.lookup_status === 'found' && ['none', 'single', 'file'].includes(item.chapter_kind),
+    ineligible: 'selected books have no successful lookup on absent or file-generated chapters',
+    confirm: 'Apply provider chapters (backups are written first)',
+    done: 'applies',
+  },
+};
+
 async function batchHygiene(action) {
   const ids = [...state.hygiene.selected];
-  if (!ids.length || state.hygiene.busy) return;
-  const isLookup = action === 'lookup';
-  const cap = isLookup ? 25 : 10;
+  const config = hygieneBatchActions[action];
+  if (!ids.length || state.hygiene.busy || !config) return;
+  const cap = config.cap;
   if (ids.length > cap && !window.confirm(`This will process the first ${cap} selected books. Continue?`)) return;
   const eligible = ids.filter(id => {
     const item = hygieneItemById(id);
-    return item && (isLookup ? Boolean(item.asin) : Boolean(item.complete_job_id));
+    return item && config.eligible(item);
   });
   const work = eligible.slice(0, cap);
   const ineligible = ids.length - eligible.length;
   if (!work.length) {
-    el.hygieneBatchStatus.textContent = isLookup ? 'selected books have no ASIN' : 'selected books have no completed transcript';
+    el.hygieneBatchStatus.textContent = config.ineligible;
     return;
   }
   const skipNote = ineligible ? ` ${ineligible} selected book${ineligible === 1 ? ' is' : 's are'} ineligible and will be skipped.` : '';
-  if (!window.confirm(`${isLookup ? 'Look up provider chapters' : 'Validate chapters'} for ${work.length} books?${skipNote}`)) return;
+  if (!window.confirm(`${config.confirm} for ${work.length} books?${skipNote}`)) return;
   state.hygiene.busy = true;
   renderHygieneBatchButtons();
   let succeeded = 0;
+  let unchanged = 0;
   const failed = [];
   for (const [index, id] of work.entries()) {
-    el.hygieneBatchStatus.textContent = `${isLookup ? 'lookup' : 'validation'} ${index + 1}/${work.length}: ${hygieneItemById(id)?.title || id}`;
+    el.hygieneBatchStatus.textContent = `${config.verb} ${index + 1}/${work.length}: ${hygieneItemById(id)?.title || id}`;
     try {
-      await api(`/api/abs/items/${encodeURIComponent(id)}/${isLookup ? 'chapter-lookup' : 'chapter-validation'}`, {
+      const result = await api(`/api/abs/items/${encodeURIComponent(id)}/${config.endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(isLookup ? {} : { source: 'auto' }),
+        body: JSON.stringify(config.body()),
       });
-      succeeded++;
+      if (result?.status === 'unchanged') unchanged++;
+      else succeeded++;
     } catch (error) {
       failed.push(`${hygieneItemById(id)?.title || id}: ${error.message}`);
     }
   }
   state.hygiene.busy = false;
-  el.hygieneBatchStatus.textContent = `${succeeded}/${work.length} completed${failed.length ? ` · ${failed.length} failed` : ''}${ineligible ? ` · ${ineligible} skipped` : ''}`;
+  el.hygieneBatchStatus.textContent = `${succeeded}/${work.length} completed${unchanged ? ` · ${unchanged} already matched` : ''}${failed.length ? ` · ${failed.length} failed` : ''}${ineligible ? ` · ${ineligible} skipped` : ''}`;
   if (failed.length) el.hygieneBatchStatus.title = failed.join('\n');
-  toast(`${succeeded}/${work.length} chapter ${isLookup ? 'lookups' : 'validations'} completed`, succeeded ? 'success' : 'error');
+  toast(`${succeeded}/${work.length} chapter ${config.done} completed`, succeeded ? 'success' : 'error');
   renderHygieneBatchButtons();
   loadChapterHygiene();
 }
@@ -3145,6 +3189,7 @@ function wireEvents() {
   });
   el.hygieneLookupSelected.addEventListener('click', () => batchHygiene('lookup'));
   el.hygieneValidateSelected.addEventListener('click', () => batchHygiene('validate'));
+  el.hygieneApplySelected.addEventListener('click', () => batchHygiene('apply'));
   el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
   el.correctionsToggle.addEventListener('click', () => {
     state.correctionsExpanded = !state.correctionsExpanded;
