@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Detect stale published sidecars by content instead of timestamps: the server records a hash of the published artifact bytes and flags the publish row out-of-date whenever the current artifacts no longer match — covering rebuilt corrections, retranscription, and any other artifact change — without false positives when re-running corrections reproduces identical bytes.
+
 ## 0.17.0
 
 - Batch-apply provider chapter lookups from the Chapter hygiene dashboard: selected books with absent, single, or file-generated chapters and a successful cached lookup can be enriched in one capped batch. Every per-book write still validates runtime/edition and structure, writes a backup first, and refreshes its row; books with real metadata chapters are never batch-overwritten, and already-matching books report as unchanged.

@@ -247,7 +247,7 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		jobs, total, active := s.manager.Store().jobSummaries(max(0, offset), min(limit, 100))
 		for i := range jobs {
-			jobs[i].Job = publicJob(jobs[i].Job)
+			jobs[i].Job = s.publishAnnotatedJob(r.Context(), jobs[i].Job)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs, "total": total, "active": active})
 		return
@@ -258,7 +258,7 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		jobs[i], jobs[j] = jobs[j], jobs[i]
 	}
 	for i := range jobs {
-		jobs[i] = publicJob(jobs[i])
+		jobs[i] = s.publishAnnotatedJob(r.Context(), jobs[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
 }
@@ -269,7 +269,7 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, publicJob(job))
+	writeJSON(w, http.StatusOK, s.publishAnnotatedJob(r.Context(), job))
 }
 
 func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
@@ -527,6 +527,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusBadGateway
 	}
 	writeJSON(w, status, map[string]any{"ok": anyOK, "backends": entries})
+}
+
+// publishAnnotatedJob is the single serialization path for job API responses:
+// path redaction plus publish-staleness annotation. It must be used everywhere
+// jobs are serialized because the pipeline renders summary-shaped jobs from
+// the list endpoint, not just detail-endpoint jobs.
+func (s *Server) publishAnnotatedJob(ctx context.Context, job Job) Job {
+	public := publicJob(job)
+	s.annotatePublishStaleness(ctx, &public)
+	return public
 }
 
 func publicJob(job Job) Job {

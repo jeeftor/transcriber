@@ -69,6 +69,8 @@ async function main() {
   const transcriptionStarted = new Promise(resolve => { firstRequestStarted = resolve; });
   const transcriptionCanceled = new Promise(resolve => { firstRequestClosed = resolve; });
   const fixtureEPUB = Buffer.from('UEsDBBQAAAAAAAAAIQBvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAAAAAqQJRdm42qONwAAADcAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPGNvbnRhaW5lciB2ZXJzaW9uPSIxLjAiIHhtbG5zPSJ1cm46b2FzaXM6bmFtZXM6dGM6b3BlbmRvY3VtZW50OnhtbG5zOmNvbnRhaW5lciI+CiAgPHJvb3RmaWxlcz48cm9vdGZpbGUgZnVsbC1wYXRoPSJjb250ZW50Lm9wZiIgbWVkaWEtdHlwZT0iYXBwbGljYXRpb24vb2VicHMtcGFja2FnZSt4bWwiLz48L3Jvb3RmaWxlcz4KPC9jb250YWluZXI+UEsDBBQAAAAAACpAlF2+s1v24QEAAOEBAAALAAAAY29udGVudC5vcGY8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPHBhY2thZ2UgeG1sbnM9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcGYiIHVuaXF1ZS1pZGVudGlmaWVyPSJpZCIgdmVyc2lvbj0iMi4wIj4KICA8bWV0YWRhdGEgeG1sbnM6ZGM9Imh0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvIj4KICAgIDxkYzp0aXRsZT5GaXh0dXJlIEJvb2s8L2RjOnRpdGxlPjxkYzpjcmVhdG9yPkZpeHR1cmUgQXV0aG9yPC9kYzpjcmVhdG9yPgogICAgPGRjOmlkZW50aWZpZXIgaWQ9ImlkIj5maXh0dXJlPC9kYzppZGVudGlmaWVyPjxkYzpsYW5ndWFnZT5lbjwvZGM6bGFuZ3VhZ2U+CiAgPC9tZXRhZGF0YT4KICA8bWFuaWZlc3Q+PGl0ZW0gaWQ9ImNoMSIgaHJlZj0iY2hhcHRlcjEueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPjwvbWFuaWZlc3Q+CiAgPHNwaW5lPjxpdGVtcmVmIGlkcmVmPSJjaDEiLz48L3NwaW5lPgo8L3BhY2thZ2U+UEsDBBQAAAAAACpAlF31a7gK4gMAAOIDAAAOAAAAY2hhcHRlcjEueGh0bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPjxoZWFkPjx0aXRsZT5jMTwvdGl0bGU+PC9oZWFkPjxib2R5PjxwPnRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCB3YXMgcmVhZCBhbG91ZC4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCBjb250aW51ZWQuIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4uIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCB3YXMgcmVhZCBhbG91ZC4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCBjb250aW51ZWQuIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4uIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gPC9wPjwvYm9keT48L2h0bWw+UEsBAhQDFAAAAAAAAAAhAG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAIABAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAAAKkCUXZuNqjjcAAAA3AAAABYAAAAAAAAAAAAAAIABOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAAAAAqQJRdvrNb9uEBAADhAQAACwAAAAAAAAAAAAAAgAFKAQAAY29udGVudC5vcGZQSwECFAMUAAAAAAAqQJRd9Wu4CuIDAADiAwAADgAAAAAAAAAAAAAAgAFUAwAAY2hhcHRlcjEueGh0bWxQSwUGAAAAAAQABADvAAAAYgcAAAAA', 'base64');
+  const fixtureEPUB2 = Buffer.from('UEsDBBQAAAAAAAAAIQBvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAAAAB3TJRdm42qONwAAADcAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPGNvbnRhaW5lciB2ZXJzaW9uPSIxLjAiIHhtbG5zPSJ1cm46b2FzaXM6bmFtZXM6dGM6b3BlbmRvY3VtZW50OnhtbG5zOmNvbnRhaW5lciI+CiAgPHJvb3RmaWxlcz48cm9vdGZpbGUgZnVsbC1wYXRoPSJjb250ZW50Lm9wZiIgbWVkaWEtdHlwZT0iYXBwbGljYXRpb24vb2VicHMtcGFja2FnZSt4bWwiLz48L3Jvb3RmaWxlcz4KPC9jb250YWluZXI+UEsDBBQAAAAAAHdMlF2+s1v24QEAAOEBAAALAAAAY29udGVudC5vcGY8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPHBhY2thZ2UgeG1sbnM9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcGYiIHVuaXF1ZS1pZGVudGlmaWVyPSJpZCIgdmVyc2lvbj0iMi4wIj4KICA8bWV0YWRhdGEgeG1sbnM6ZGM9Imh0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvIj4KICAgIDxkYzp0aXRsZT5GaXh0dXJlIEJvb2s8L2RjOnRpdGxlPjxkYzpjcmVhdG9yPkZpeHR1cmUgQXV0aG9yPC9kYzpjcmVhdG9yPgogICAgPGRjOmlkZW50aWZpZXIgaWQ9ImlkIj5maXh0dXJlPC9kYzppZGVudGlmaWVyPjxkYzpsYW5ndWFnZT5lbjwvZGM6bGFuZ3VhZ2U+CiAgPC9tZXRhZGF0YT4KICA8bWFuaWZlc3Q+PGl0ZW0gaWQ9ImNoMSIgaHJlZj0iY2hhcHRlcjEueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPjwvbWFuaWZlc3Q+CiAgPHNwaW5lPjxpdGVtcmVmIGlkcmVmPSJjaDEiLz48L3NwaW5lPgo8L3BhY2thZ2U+UEsDBBQAAAAAAHdMlF1IeauxegUAAHoFAAAOAAAAY2hhcHRlcjEueGh0bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPjxoZWFkPjx0aXRsZT5jMTwvdGl0bGU+PC9oZWFkPjxib2R5PjxwPnRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCB3YXMgcmVhZCBhbG91ZC4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCBjb250aW51ZWQuIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4uIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCB3YXMgcmVhZCBhbG91ZC4gdGhlIGZpeHR1cmUgdHJhbnNjcmlwdCBjb250aW51ZWQuIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4uIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgd2FzIHJlYWQgYWxvdWQuIHRoZSBmaXh0dXJlIHRyYW5zY3JpcHQgY29udGludWVkLiBLaXZyaW4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IHdhcyByZWFkIGFsb3VkLiB0aGUgZml4dHVyZSB0cmFuc2NyaXB0IGNvbnRpbnVlZC4gS2l2cmluIEtpdnJpbiBLaXZyaW4gS2l2cmluIEtpdnJpbi4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gRHVud29ydGh5IER1bndvcnRoeSBEdW53b3J0aHkgRHVud29ydGh5IER1bndvcnRoeS4gPC9wPjwvYm9keT48L2h0bWw+UEsBAhQDFAAAAAAAAAAhAG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAIABAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAAAd0yUXZuNqjjcAAAA3AAAABYAAAAAAAAAAAAAAIABOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAAAAB3TJRdvrNb9uEBAADhAQAACwAAAAAAAAAAAAAAgAFKAQAAY29udGVudC5vcGZQSwECFAMUAAAAAAB3TJRdSHmrsXoFAAB6BQAADgAAAAAAAAAAAAAAgAFUAwAAY2hhcHRlcjEueGh0bWxQSwUGAAAAAAQABADvAAAA+ggAAAAA', 'base64');
+  let servedEPUB;
   let transcriptionRequests = 0;
   let publishedChapters;
   const fixture = http.createServer(async (req, res) => {
@@ -82,10 +84,10 @@ async function main() {
         firstRequestStarted();
         return;
       }
-      return send({ duration: 6, text: 'fixture transcript kivrin', segments: [{ start: 0, end: 2, text: 'fixture transcript kivrin' }] });
+      return send({ duration: 6, text: 'fixture transcript kivrin dunworthy', segments: [{ start: 0, end: 2, text: 'fixture transcript kivrin dunworthy' }] });
     }
     if (pathname === '/api/items/ebook/file/ebook-file') {
-      return res.writeHead(200, { 'Content-Type': 'application/epub+zip' }).end(fixtureEPUB);
+      return res.writeHead(200, { 'Content-Type': 'application/epub+zip' }).end(servedEPUB);
     }
     if (pathname === '/api/items/audio/chapters' && req.method === 'POST') {
       let body = '';
@@ -139,6 +141,7 @@ async function main() {
   }
 
   try {
+    servedEPUB = fixtureEPUB;
     const fixtureURL = `http://127.0.0.1:${await listen(fixture)}`;
     const url = await start(data, config, fixtureURL);
     browser = await chromium.launch({
@@ -218,7 +221,12 @@ async function main() {
     assert.equal(await activity.getByRole('img').count(), 12);
     await page.locator('[data-pipeline-action="publish"]').click();
     await page.locator('#pipelineRows .pipeline-feedback').filter({ hasText: /published/i }).waitFor();
-    assert.match(await fs.readFile(path.join(library, 'Fixture.vtt'), 'utf8'), /fixture transcript/);
+    // Corrections run automatically at completion, so the first publish
+    // already carries the first correction pass: Kivrin is fixed but
+    // dunworthy is not, because the book did not capitalize it yet.
+    const firstPublish = await fs.readFile(path.join(library, 'Fixture.vtt'), 'utf8');
+    assert.match(firstPublish, /Kivrin/);
+    assert.doesNotMatch(firstPublish, /Dunworthy/);
     const jobs = await (await fetch(`${url}/api/jobs`)).json();
     const id = jobs.jobs[0].id;
     const artifacts = await fs.readdir(path.join(data, id));
@@ -229,6 +237,7 @@ async function main() {
     // rewrites corrected artifacts, and records corrections.json — after the
     // pristine sidecars were published, which is exactly the staleness shape
     // the pipeline must surface.
+    servedEPUB = fixtureEPUB2;
     const correction = await (await fetch(`${url}/api/jobs/${id}/correct`, { method: 'POST' })).json();
     assert.ok((correction.total_replacements || 0) >= 1, `real correction produced nothing: ${JSON.stringify(correction)}`);
     await page.goto(`${url}/`);
@@ -239,7 +248,7 @@ async function main() {
     await publishRow.getByRole('button', { name: 'republish sidecars' }).click();
     await publishRow.locator('.pipeline-pill', { hasText: 'published' }).waitFor();
     const republished = await fs.readFile(path.join(library, 'Fixture.vtt'), 'utf8');
-    assert.match(republished, /Kivrin/, 'republished sidecar should carry corrected vocabulary');
+    assert.match(republished, /Dunworthy/, 'republished sidecar should carry the rebuilt correction vocabulary');
     assert.equal(await publishRow.locator('.pipeline-pill', { hasText: 'out of date' }).count(), 0, 'staleness should clear after republish');
 
     await stop();

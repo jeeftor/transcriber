@@ -39,6 +39,8 @@ type AudioFile struct {
 	PublishedFormats []string         `json:"published_formats,omitempty"`
 	PublishError     string           `json:"publish_error,omitempty"`
 	PublishedAt      *time.Time       `json:"published_at,omitempty"`
+	PublishedSHA     string           `json:"published_sha,omitempty"`
+	PublishStale     bool             `json:"publish_stale,omitempty"`
 	// TranscribeSeconds is measured backend wall time spent transcribing
 	// this file (summed across chunks for chunked files). It is zero for
 	// files reused from a previous attempt, and partial while a chunked
