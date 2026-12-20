@@ -321,6 +321,7 @@ func (m *Manager) transcribeFileChunked(ctx context.Context, id string, fileInde
 					elapsed := time.Since(chunkStarted).Round(time.Second)
 					_ = m.store.Update(id, func(j *Job) {
 						j.Files[fileIndex].CompletedChunks = completedCount
+						j.Files[fileIndex].TranscribeSeconds += time.Since(chunkStarted).Seconds()
 						j.Message = fmt.Sprintf("finished chunk %d of %d for file %d of %d", planned.Index, len(plan.Chunks), fileIndex+1, len(j.Files))
 						appendJobEvent(j, "chunk", fmt.Sprintf("chunk %d/%d complete on %s: %d segments covering %s in %s",
 							planned.Index, len(plan.Chunks), chunkBackend.Name, len(part.Segments), formatSeconds(part.Duration), elapsed), fileIndex+1, audioFile.Name)

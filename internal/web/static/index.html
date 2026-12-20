@@ -180,13 +180,14 @@
         <div id="detailError" class="error hidden"></div>
         <div id="detailProgress" class="progress-line"></div>
         <div id="detailProgressBar" class="progress-bar hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="detailProgressFill"></span></div>
-        <div class="job-actions">
-          <button id="cancelJob" class="ghost hidden">cancel transcription</button>
-          <button id="retryJob" class="ghost hidden">retry transcription</button>
-          <button id="publishJob" class="ghost hidden">publish sidecars</button>
-          <label id="publishOverwriteLabel" class="publish-overwrite hidden"><input id="publishOverwrite" type="checkbox"> overwrite existing</label>
-        </div>
-        <div id="publishStatus" class="upload-status"></div>
+
+        <section id="pipelinePanel" class="pipeline-panel" aria-labelledby="pipelineHeading">
+          <div class="section-heading">
+            <h3 id="pipelineHeading">Book pipeline</h3>
+            <span id="pipelineMeta"></span>
+          </div>
+          <div id="pipelineRows" class="pipeline-rows"></div>
+        </section>
 
         <div class="stats-grid">
           <div><span>Duration</span><strong id="statDuration">—</strong></div>
@@ -203,6 +204,30 @@
           </div>
           <div id="jobEvents" class="job-events empty-note">No activity recorded yet.</div>
           <div id="epubComparison" class="epub-comparison hidden"></div>
+        </section>
+
+        <section id="correctionsPanel" class="chapters-panel hidden" aria-labelledby="correctionsHeading">
+          <div class="section-heading">
+            <h3 id="correctionsHeading">EPUB corrections</h3>
+            <span id="correctionsMeta"></span>
+          </div>
+          <p class="hint">Conservative vocabulary corrections from the backing ebook. Pristine artifacts are unchanged; corrected sidecars are preferred at publish time. Every replacement is auditable here.</p>
+          <div id="correctionsList" class="corrections-list"></div>
+          <button id="correctionsToggle" type="button" class="ghost hidden">show all corrections</button>
+        </section>
+
+        <section id="chaptersPanel" class="chapters-panel hidden" aria-labelledby="chaptersHeading">
+          <div class="section-heading">
+            <h3 id="chaptersHeading">Chapters</h3>
+            <span id="chaptersMeta"></span>
+          </div>
+          <p class="hint">Detected chapter candidates. Exact evidence (cue sheets, embedded metadata) is preferred; transcript heuristics corroborate. Preview a boundary by ear, edit times or titles, then review before uploading to Audiobookshelf.</p>
+          <button id="chaptersToggle" type="button" class="ghost hidden"></button>
+          <div id="chaptersList" class="chapters-list"></div>
+          <div class="job-actions">
+            <button id="chaptersUpload" class="primary hidden">upload chapters to Audiobookshelf</button>
+          </div>
+          <div id="chaptersStatus" class="upload-status"></div>
         </section>
 
         <div id="downloads" class="downloads hidden">
@@ -228,32 +253,7 @@
           <audio id="audioPlayer" controls preload="metadata"></audio>
           <p class="hint">Play the original audio while the current transcript segment is highlighted. Click a transcript line to seek.</p>
         </div>
-
-        <section id="correctionsPanel" class="chapters-panel hidden" aria-labelledby="correctionsHeading">
-          <div class="section-heading">
-            <h3 id="correctionsHeading">EPUB corrections</h3>
-            <span id="correctionsMeta"></span>
-          </div>
-          <p class="hint">Conservative vocabulary corrections from the backing ebook. Pristine artifacts are unchanged; corrected sidecars are preferred at publish time. Every replacement is auditable here.</p>
-          <div id="correctionsList" class="corrections-list"></div>
-          <div class="job-actions">
-            <button id="correctionsRun" class="ghost hidden">run correction</button>
-          </div>
-        </section>
-
-        <section id="chaptersPanel" class="chapters-panel hidden" aria-labelledby="chaptersHeading">
-          <div class="section-heading">
-            <h3 id="chaptersHeading">Chapters</h3>
-            <span id="chaptersMeta"></span>
-          </div>
-          <p class="hint">Detected chapter candidates. Exact evidence (cue sheets, embedded metadata) is preferred; transcript heuristics corroborate. Review before uploading to Audiobookshelf.</p>
-          <div id="chaptersList" class="chapters-list"></div>
-          <div class="job-actions">
-            <button id="chaptersDetect" class="ghost hidden">detect chapters</button>
-            <button id="chaptersUpload" class="primary hidden">upload chapters to Audiobookshelf</button>
-          </div>
-          <div id="chaptersStatus" class="upload-status"></div>
-        </section>
+        <audio id="chapterPreviewPlayer" preload="metadata" hidden></audio>
 
         <h3>Transcript</h3>
         <div id="transcriptState" class="transcript-state">Transcript will appear here when complete.</div>

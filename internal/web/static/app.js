@@ -39,6 +39,25 @@ const state = {
   },
   detailFingerprint: '',
   pollTimer: null,
+  detailJob: null,
+  // Pipeline extras are async companions to the job object: pairing and the
+  // corrections artifact are fetched once per job selection (undefined =
+  // not loaded yet, null = absent) and re-render the pipeline rows when
+  // they arrive. They are not part of the poll fingerprint.
+  pipeline: {
+    jobId: null,
+    item: undefined,
+    correctionsArtifact: undefined,
+    correctionRunning: false,
+  },
+  correctionsExpanded: false,
+  chaptersExpanded: false,
+  preview: {
+    active: false,
+    row: -1,
+    stopAt: 0,
+    fileKey: '',
+  },
 };
 
 const el = {
@@ -104,13 +123,17 @@ const el = {
   chaptersMeta: document.getElementById('chaptersMeta'),
   chaptersList: document.getElementById('chaptersList'),
   chaptersUpload: document.getElementById('chaptersUpload'),
-  chaptersDetect: document.getElementById('chaptersDetect'),
+  chaptersToggle: document.getElementById('chaptersToggle'),
   correctionsPanel: document.getElementById('correctionsPanel'),
   epubComparison: document.getElementById('epubComparison'),
   correctionsMeta: document.getElementById('correctionsMeta'),
   correctionsList: document.getElementById('correctionsList'),
-  correctionsRun: document.getElementById('correctionsRun'),
+  correctionsToggle: document.getElementById('correctionsToggle'),
   chaptersStatus: document.getElementById('chaptersStatus'),
+  pipelinePanel: document.getElementById('pipelinePanel'),
+  pipelineRows: document.getElementById('pipelineRows'),
+  pipelineMeta: document.getElementById('pipelineMeta'),
+  chapterPreviewPlayer: document.getElementById('chapterPreviewPlayer'),
   emptyDetail: document.getElementById('emptyDetail'),
   jobDetail: document.getElementById('jobDetail'),
   detailTitle: document.getElementById('detailTitle'),
@@ -118,12 +141,6 @@ const el = {
   detailStatus: document.getElementById('detailStatus'),
   detailError: document.getElementById('detailError'),
   detailProgress: document.getElementById('detailProgress'),
-  cancelJob: document.getElementById('cancelJob'),
-  retryJob: document.getElementById('retryJob'),
-  publishJob: document.getElementById('publishJob'),
-  publishOverwrite: document.getElementById('publishOverwrite'),
-  publishOverwriteLabel: document.getElementById('publishOverwriteLabel'),
-  publishStatus: document.getElementById('publishStatus'),
   statDuration: document.getElementById('statDuration'),
   statSegments: document.getElementById('statSegments'),
   statFiles: document.getElementById('statFiles'),
@@ -273,6 +290,7 @@ function detailFingerprint(job) {
   return JSON.stringify([
     job.status, job.message, job.error, job.completed_files, job.duration,
     job.segment_count, job.backend_name, job.chapter_count, job.correction_count,
+    job.chapters_uploaded_count,
     job.event_count ?? (job.events || []).length,
     (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.input_expired]),
   ]);
@@ -423,21 +441,21 @@ function setWorkflow(workflow, updateHash = true) {
 async function loadCorrections(job) {
   el.correctionsPanel.classList.add('hidden');
   el.epubComparison.classList.add('hidden');
-  el.correctionsRun.classList.add('hidden');
   el.correctionsList.innerHTML = '';
+  el.correctionsToggle.classList.add('hidden');
   if (!job || job.status !== 'complete' || !job.abs) return;
-  // The run button is available for any complete ABS job; pairing decides
-  // whether correction actually does anything.
-  el.correctionsRun.classList.remove('hidden');
   el.correctionsPanel.classList.remove('hidden');
   if (!job.correction_count) {
-    el.correctionsPanel.classList.remove('hidden');
     el.correctionsMeta.textContent = 'not run yet';
+    if (state.pipeline.jobId === job.id) state.pipeline.correctionsArtifact = null;
     return;
   }
   try {
     const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/corrections`);
-    if (state.selectedId === job.id) renderCorrections(artifact);
+    if (state.selectedId !== job.id) return;
+    state.pipeline.correctionsArtifact = artifact;
+    renderCorrections(artifact);
+    if (state.detailJob?.id === job.id) renderPipeline(state.detailJob);
   } catch (error) {
     if (state.selectedId !== job.id) return;
     el.correctionsMeta.textContent = error.message === 'no corrections for this job'
@@ -446,6 +464,9 @@ async function loadCorrections(job) {
   }
 }
 
+const correctionsFoldCap = 8;
+const correctionsHardCap = 60;
+
 function renderCorrections(artifact) {
   el.correctionsPanel.classList.remove('hidden');
   const corrections = artifact.corrections || [];
@@ -453,7 +474,8 @@ function renderCorrections(artifact) {
   el.correctionsList.innerHTML = '';
   const sorted = [...corrections].sort((a, b) => b.count - a.count);
   renderEPUBComparison(artifact.comparison, sorted);
-  const shown = sorted.slice(0, 60);
+  const cap = state.correctionsExpanded ? correctionsHardCap : correctionsFoldCap;
+  const shown = sorted.slice(0, cap);
   for (const correction of shown) {
     const row = document.createElement('div');
     row.className = 'correction-row';
@@ -471,11 +493,19 @@ function renderCorrections(artifact) {
     row.appendChild(kind);
     el.correctionsList.appendChild(row);
   }
-  if (sorted.length > shown.length) {
+  if (state.correctionsExpanded && sorted.length > shown.length) {
     const more = document.createElement('div');
     more.className = 'correction-row correction-more';
     more.textContent = `… and ${sorted.length - shown.length} more distinct corrections`;
     el.correctionsList.appendChild(more);
+  }
+  if (sorted.length > correctionsFoldCap) {
+    el.correctionsToggle.classList.remove('hidden');
+    el.correctionsToggle.textContent = state.correctionsExpanded
+      ? 'show fewer corrections'
+      : `show all ${Math.min(correctionsHardCap, sorted.length)} corrections`;
+  } else {
+    el.correctionsToggle.classList.add('hidden');
   }
 }
 
@@ -503,22 +533,344 @@ function renderEPUBComparison(comparison, corrections) {
 }
 
 async function runCorrection(job) {
-  el.correctionsRun.disabled = true;
+  if (state.pipeline.correctionRunning) return;
+  state.pipeline.correctionRunning = true;
+  renderPipeline(job);
   el.correctionsMeta.textContent = 'running correction (large books take a moment)…';
   try {
     const result = await api(`/api/jobs/${encodeURIComponent(job.id)}/correct`, { method: 'POST' });
     if (state.selectedId !== job.id) return;
     if (result && result.corrections && result.corrections.length > 0) {
+      state.pipeline.correctionsArtifact = result;
       renderCorrections(result);
     } else {
       el.epubComparison.classList.add('hidden');
       el.correctionsMeta.textContent = 'no corrections applied — no backing ebook paired, or vocabulary already correct';
     }
+    refreshJobs();
   } catch (error) {
     if (state.selectedId === job.id) el.correctionsMeta.textContent = `correction failed: ${error.message}`;
   } finally {
-    el.correctionsRun.disabled = false;
+    state.pipeline.correctionRunning = false;
+    if (state.detailJob?.id === job.id) renderPipeline(state.detailJob);
   }
+}
+
+// --- Pipeline ---
+// The pipeline card is the single glanceable source of truth for the job's
+// post-transcription workflow: each row carries the step's state, what was
+// done and when, and the actions available now. Detail sections below the
+// card stay for review content; the rows anchor-scroll to them.
+
+function pipelinePill(text, kind) {
+  return `<span class="pipeline-pill pill-${kind}">${escapeHtml(text)}</span>`;
+}
+
+function pipelineButton(action, label, { primary = false, disabled = false } = {}) {
+  return `<button type="button" class="${primary ? 'primary' : 'ghost'}" data-pipeline-action="${action}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
+}
+
+function pipelineRowHtml(row) {
+  return `
+    <div class="pipeline-row" data-step="${row.id}">
+      ${row.pill}
+      <div class="pipeline-body">
+        <strong>${escapeHtml(row.label)}</strong>
+        <span class="pipeline-summary">${row.summary}</span>
+        ${row.feedback ? `<div class="pipeline-feedback">${row.feedback}</div>` : ''}
+      </div>
+      <div class="pipeline-actions">${row.actions.join('')}</div>
+    </div>`;
+}
+
+function renderPipeline(job) {
+  if (!job) return;
+  const rows = [];
+  const complete = job.status === 'complete';
+  const active = job.status === 'queued' || job.status === 'running';
+  const absLinked = Boolean(job.abs?.item_id);
+
+  // 1. Transcription — lifecycle actions live here now.
+  {
+    const kinds = { complete: 'done', failed: 'bad', canceled: 'muted', running: 'active', queued: 'pending' };
+    const actions = [];
+    if (active) actions.push(pipelineButton('cancel', 'cancel transcription'));
+    if (!active) actions.push(pipelineButton('retry', 'retry transcription'));
+    rows.push({
+      id: 'transcription',
+      label: 'Transcription',
+      pill: pipelinePill(job.status, kinds[job.status] || 'muted'),
+      summary: escapeHtml(activityMetaText(job)),
+      actions,
+    });
+  }
+
+  const waiting = !complete;
+
+  // 2. EPUB pairing — ABS jobs only.
+  if (absLinked) {
+    const pairing = pairingState(job);
+    let pill;
+    let summary;
+    switch (pairing.state) {
+      case 'loading':
+        pill = pipelinePill('checking', 'muted');
+        summary = 'looking up ebook pairing…';
+        break;
+      case 'unavailable':
+        pill = pipelinePill('unknown', 'muted');
+        summary = 'Audiobookshelf item lookup unavailable';
+        break;
+      case 'manual':
+        pill = pipelinePill('paired', 'done');
+        summary = `confirmed EPUB · ${escapeHtml(pairing.title || 'unknown title')}`;
+        break;
+      case 'attached':
+        pill = pipelinePill('paired', 'done');
+        summary = 'using the EPUB attached to the audiobook';
+        break;
+      case 'auto':
+        pill = pipelinePill('paired', 'done');
+        summary = `paired EPUB · ${escapeHtml(pairing.title || 'unknown title')}${pairing.confidence ? ` · ${Math.round(pairing.confidence * 100)}% confidence` : ''}`;
+        break;
+      default:
+        pill = pipelinePill('no ebook', 'pending');
+        summary = 'pair an EPUB to enable vocabulary correction';
+    }
+    const actions = [pipelineButton('pair', pairing.state === 'none' ? 'pair EPUB…' : 'change EPUB', { disabled: pairing.state === 'loading' })];
+    rows.push({ id: 'pairing', label: 'EPUB pairing', pill, summary, actions });
+  }
+
+  // 3. EPUB corrections — ABS jobs only.
+  if (absLinked) {
+    const artifact = state.pipeline.correctionsArtifact;
+    const pairing = pairingState(job);
+    let pill;
+    let summary;
+    const actions = [];
+    if (waiting) {
+      pill = pipelinePill('waiting', 'muted');
+      summary = 'available after transcription completes';
+    } else if (state.pipeline.correctionRunning) {
+      pill = pipelinePill('running', 'active');
+      summary = 'correcting vocabulary against the ebook…';
+    } else if (artifact) {
+      const stale = pairing.effectiveSourceId && artifact.ebook_item_id && pairing.effectiveSourceId !== artifact.ebook_item_id;
+      if (stale) {
+        pill = pipelinePill('outdated', 'pending');
+        summary = 'ebook pairing changed since corrections ran — re-run to rebuild corrected sidecars';
+      } else {
+        pill = pipelinePill('done', 'done');
+        summary = `${artifact.total_replacements || 0} replacements · ${escapeHtml(artifact.ebook_title || 'unknown ebook')}${artifact.corrected_at ? ` · ${formatDate(artifact.corrected_at)}` : ''}`;
+      }
+      actions.push(pipelineButton('run-correction', stale ? 're-run correction' : 'run correction'));
+      actions.push(pipelineButton('details-corrections', 'details'));
+    } else if (job.correction_count) {
+      pill = pipelinePill('done', 'done');
+      summary = `${job.correction_count} replacements${artifact === undefined ? ' · loading detail…' : ''}`;
+      actions.push(pipelineButton('run-correction', 'run correction'));
+    } else if (pairing.state === 'loading' || pairing.state === 'unavailable') {
+      pill = pipelinePill('checking', 'muted');
+      summary = 'checking ebook pairing…';
+    } else if (!pairing.effectiveSourceId) {
+      pill = pipelinePill('needs ebook', 'pending');
+      summary = 'no backing ebook — pair one above first';
+    } else {
+      pill = pipelinePill('not run', 'pending');
+      summary = 'vocabulary not yet corrected against the ebook';
+      actions.push(pipelineButton('run-correction', 'run correction'));
+    }
+    rows.push({ id: 'corrections', label: 'EPUB corrections', pill, summary, actions });
+  }
+
+  // 4. Chapters — detection works for any complete job; upload needs ABS.
+  {
+    let pill;
+    let summary;
+    const actions = [];
+    if (waiting) {
+      pill = pipelinePill('waiting', 'muted');
+      summary = 'available after transcription completes';
+    } else if (job.chapters_uploaded_count > 0) {
+      pill = pipelinePill('uploaded', 'done');
+      summary = `${job.chapters_uploaded_count} chapters uploaded to Audiobookshelf${job.chapters_uploaded_at ? ` · ${formatDate(job.chapters_uploaded_at)}` : ''}${job.chapter_count ? ` · ${job.chapter_count} candidates on file` : ''}`;
+      if (job.chapter_count) actions.push(pipelineButton('details-chapters', 'review'));
+      actions.push(pipelineButton('detect-chapters', 're-detect'));
+    } else if (job.chapter_count) {
+      pill = pipelinePill('detected', 'done');
+      const sources = { cue: 'cue sheet', embedded: 'embedded metadata', transcript: 'transcript heuristics' };
+      summary = `${job.chapter_count} candidates · ${sources[job.chapter_source] || job.chapter_source || 'unknown source'} — review before upload`;
+      actions.push(pipelineButton('details-chapters', 'review'));
+      actions.push(pipelineButton('detect-chapters', 're-detect'));
+    } else {
+      pill = pipelinePill('not detected', 'pending');
+      summary = 'no chapter candidates yet';
+      actions.push(pipelineButton('detect-chapters', 'detect chapters'));
+    }
+    rows.push({ id: 'chapters', label: 'Chapters', pill, summary, actions });
+  }
+
+  // 5. Publish sidecars — ABS jobs only.
+  if (absLinked) {
+    const files = job.files || [];
+    const published = files.filter(file => file.publish_status === 'published');
+    const failed = files.filter(file => file.publish_status === 'failed');
+    const skipped = files.filter(file => file.publish_status === 'skipped');
+    const latest = published.map(file => file.published_at).filter(Boolean).sort().pop();
+    let pill;
+    let summary;
+    const actions = [];
+    if (waiting) {
+      pill = pipelinePill('waiting', 'muted');
+      summary = 'available after transcription completes';
+    } else if (published.length && published.length + skipped.length >= files.length) {
+      pill = pipelinePill('published', 'done');
+      summary = `${published.length}/${files.length} files published${latest ? ` · ${formatDate(latest)}` : ''}${failed.length ? ` · ${failed.length} failed` : ''}`;
+    } else if (published.length || failed.length) {
+      pill = pipelinePill('partial', 'pending');
+      summary = `${published.length}/${files.length} files published${failed.length ? ` · ${failed.length} failed` : ''}${latest ? ` · last ${formatDate(latest)}` : ''}`;
+    } else {
+      pill = pipelinePill('not published', 'pending');
+      summary = 'sidecars not yet written beside the library audio';
+    }
+    if (!waiting) {
+      const overwrite = state.pipeline.publishOverwrite ? ' checked' : '';
+      actions.push(pipelineButton('publish', 'publish sidecars', { primary: true, disabled: state.pipeline.publishing }));
+      actions.push(`<label class="publish-overwrite"><input type="checkbox" data-pipeline-overwrite${overwrite}> overwrite</label>`);
+    }
+    rows.push({
+      id: 'publish',
+      label: 'Publish sidecars',
+      pill,
+      summary,
+      actions,
+      feedback: state.pipeline.publishFeedback || '',
+    });
+  }
+
+  const html = rows.map(pipelineRowHtml).join('');
+  el.pipelineRows.innerHTML = html;
+  const done = (html.match(/pill-done/g) || []).length;
+  el.pipelineMeta.textContent = done > 0 ? `${done} of ${rows.length} steps complete` : '';
+}
+
+// pairingState derives the effective correction ebook exactly the way the
+// server does: a manual pair wins, then the EPUB attached to the audiobook
+// item itself, then an automatic pair. effectiveSourceId is the ABS item ID
+// the correction vocabulary actually comes from — the audio item itself when
+// the EPUB is attached — and drives corrections staleness detection.
+function pairingState(job) {
+  const item = state.pipeline.item;
+  if (item === undefined) return { state: 'loading' };
+  if (item === null) return { state: 'unavailable' };
+  const pair = item.ebook_pair;
+  const attached = /\.epub$/i.test(item.ebook?.filename || '');
+  if (pair?.manual && pair.ebook_item_id) {
+    return { state: 'manual', title: pair.ebook_title, ebookItemId: pair.ebook_item_id, effectiveSourceId: pair.ebook_item_id };
+  }
+  if (attached) {
+    return { state: 'attached', title: item.ebook.filename, effectiveSourceId: job.abs.item_id };
+  }
+  if (pair?.ebook_item_id) {
+    return { state: 'auto', title: pair.ebook_title, confidence: pair.confidence, ebookItemId: pair.ebook_item_id, effectiveSourceId: pair.ebook_item_id };
+  }
+  return { state: 'none' };
+}
+
+async function loadPipelineExtras(job) {
+  if (!job.abs?.item_id) return;
+  try {
+    const item = await api(`/api/abs/items/${encodeURIComponent(job.abs.item_id)}`);
+    if (state.pipeline.jobId !== job.id) return;
+    state.pipeline.item = item;
+    if (state.detailJob?.id === job.id) renderPipeline(state.detailJob);
+  } catch (_) {
+    if (state.pipeline.jobId !== job.id) return;
+    state.pipeline.item = null;
+    if (state.detailJob?.id === job.id) renderPipeline(state.detailJob);
+  }
+}
+
+function openJobPairPicker(job) {
+  const item = state.pipeline.item;
+  openPairPicker({
+    item_id: job.abs.item_id,
+    title: job.abs.title || job.name,
+    author: job.abs.author || '',
+    paired_ebook_id: item?.ebook_pair?.ebook_item_id,
+    paired_ebook_title: item?.ebook_pair?.ebook_title,
+    pair_manual: item?.ebook_pair?.manual,
+  });
+}
+
+// refreshPipelinePairing re-pulls the ABS item after a pair change affecting
+// the currently displayed job, so the pairing/corrections rows reflect the
+// new state (including corrections staleness).
+function refreshPipelinePairing(item) {
+  const job = state.detailJob;
+  if (!job?.abs?.item_id || job.abs.item_id !== item.item_id) return;
+  state.pipeline.item = undefined;
+  loadPipelineExtras(job);
+}
+
+async function cancelJob(job) {
+  try {
+    await api(`/api/jobs/${job.id}/cancel`, { method: 'POST' });
+    await refreshJobs();
+  } catch (error) {
+    el.detailError.textContent = error.message;
+    el.detailError.classList.remove('hidden');
+  }
+}
+
+async function retryJob(job) {
+  try {
+    await api(`/api/jobs/${job.id}/retry`, { method: 'POST' });
+    resetPlayback();
+    state.transcriptJobId = null;
+    state.transcript = null;
+    await refreshJobs();
+  } catch (error) {
+    el.detailError.textContent = error.message;
+    el.detailError.classList.remove('hidden');
+  }
+}
+
+async function publishJob(job) {
+  if (state.pipeline.publishing) return;
+  state.pipeline.publishing = true;
+  state.pipeline.publishFeedback = 'Publishing transcript sidecars…';
+  renderPipeline(job);
+  try {
+    const result = await api(`/api/jobs/${job.id}/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formats: ['vtt', 'srt'], overwrite: state.pipeline.publishOverwrite }),
+    });
+    const failed = (result.files || []).filter(file => file.status === 'failed');
+    const skipped = (result.files || []).filter(file => file.status === 'skipped');
+    const published = (result.files || []).filter(file => file.status === 'published');
+    const partial = (result.files || []).filter(file => file.partial);
+    if (state.selectedId === job.id) {
+      const summary = `published ${published.length} file(s), skipped ${skipped.length}, failed ${failed.length}${partial.length ? ` · ${partial.length} partially written` : ''}${result.scan_triggered ? ' · Audiobookshelf scan triggered' : ''}${result.scan_error ? ` · scan error: ${result.scan_error}` : ''}${result.state_error ? ` · ${result.state_error}` : ''}`;
+      const noteworthy = (result.files || []).filter(file => file.status !== 'published' || file.partial);
+      state.pipeline.publishFeedback = noteworthy.length
+        ? `<div class="${failed.length || result.state_error ? 'pipeline-error' : ''}">${escapeHtml(summary)}</div><ul class="publish-results">${noteworthy.map(file => `<li><span class="publish-result ${escapeHtml(file.status)}">${escapeHtml(file.status)}</span> ${escapeHtml(file.name)}${file.error ? ` — ${escapeHtml(file.error)}` : ''}</li>`).join('')}</ul>`
+        : `<div class="${failed.length || result.state_error ? 'pipeline-error' : ''}">${escapeHtml(summary)}</div>`;
+    }
+    await refreshJobs();
+  } catch (error) {
+    if (state.selectedId === job.id) {
+      state.pipeline.publishFeedback = `<div class="pipeline-error">${escapeHtml(error.message)}</div>`;
+    }
+  } finally {
+    state.pipeline.publishing = false;
+    if (state.detailJob?.id === job.id) renderPipeline(state.detailJob);
+  }
+}
+
+function scrollToPanel(panel) {
+  panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function parseChapterTime(value) {
@@ -551,7 +903,8 @@ async function loadChapters(job) {
   el.chaptersPanel.classList.add('hidden');
   el.chaptersUpload.classList.add('hidden');
   el.chaptersStatus.textContent = '';
-  el.chaptersDetect.classList.toggle('hidden', !(job && job.status === 'complete'));
+  el.chaptersToggle.classList.add('hidden');
+  el.chaptersList.classList.remove('hidden');
   if (job && job.status === 'complete') {
     el.chaptersPanel.classList.remove('hidden');
   }
@@ -576,9 +929,48 @@ function renderChapters(job, artifact) {
   const sourceLabels = { cue: 'cue sheet', embedded: 'embedded metadata', transcript: 'transcript heuristics' };
   el.chaptersMeta.textContent = `${artifact.candidates.length} candidates · ${sourceLabels[artifact.source] || artifact.source}${artifact.cue_file ? ` · ${artifact.cue_file}` : ''}`;
   el.chaptersList.innerHTML = '';
+
+  // Long candidate lists (100+ chapters is normal) start collapsed: the
+  // pipeline row always carries the count, so the fold hides nothing urgent.
+  const foldAt = 30;
+  const foldable = artifact.candidates.length > foldAt;
+  if (foldable) {
+    el.chaptersToggle.classList.remove('hidden');
+    el.chaptersToggle.textContent = state.chaptersExpanded
+      ? 'hide chapter list'
+      : `review ${artifact.candidates.length} chapter candidates`;
+    el.chaptersList.classList.toggle('hidden', !state.chaptersExpanded);
+  } else {
+    el.chaptersToggle.classList.add('hidden');
+    el.chaptersList.classList.remove('hidden');
+  }
+
+  const heuristic = artifact.source !== 'transcript' && Array.isArray(artifact.heuristic_candidates)
+    ? artifact.heuristic_candidates : [];
+
   artifact.candidates.forEach((candidate, index) => {
     const row = document.createElement('div');
     row.className = 'chapter-row';
+
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.className = 'ghost chapter-preview';
+    preview.dataset.previewIndex = index;
+    if (state.preview.active && state.preview.row === index) {
+      preview.textContent = 'stop';
+      preview.classList.add('playing');
+    } else {
+      preview.textContent = 'preview';
+    }
+    preview.title = 'play the audio around this chapter boundary';
+    preview.addEventListener('click', () => {
+      if (state.preview.active && state.preview.row === index) {
+        stopChapterPreview();
+      } else {
+        previewChapterBoundary(job, candidate, index);
+      }
+    });
+    row.appendChild(preview);
 
     const timeInput = document.createElement('input');
     timeInput.className = 'chapter-time-input';
@@ -619,6 +1011,28 @@ function renderChapters(job, artifact) {
     confidence.title = (candidate.evidence || []).join('\n');
     row.appendChild(confidence);
 
+    // Corroboration: when exact evidence (cue/embedded) won, the preserved
+    // transcript heuristics tell the reviewer whether the narrator actually
+    // announces a chapter near this boundary.
+    if (heuristic.length) {
+      const nearest = heuristic.reduce((best, entry) => {
+        const gap = Math.abs(entry.start - candidate.start);
+        return best === null || gap < best.gap ? { entry, gap } : best;
+      }, null);
+      const note = document.createElement('span');
+      note.className = 'chapter-corroboration';
+      if (nearest && nearest.gap <= 30) {
+        const delta = nearest.entry.start - candidate.start;
+        note.textContent = `spoken marker ${delta >= 0 ? '+' : '−'}${formatChapterTime(Math.abs(delta))}`;
+        note.title = `transcript heuristic: “${nearest.entry.title}” at ${formatChapterTime(nearest.entry.start)}`;
+        note.classList.add('corroborated');
+      } else {
+        note.textContent = 'no spoken marker nearby';
+        note.title = 'no transcript announcement within 30s of this boundary';
+      }
+      row.appendChild(note);
+    }
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'ghost chapter-remove';
@@ -637,23 +1051,97 @@ function renderChapters(job, artifact) {
   }
 }
 
+// --- Chapter boundary preview ---
+// Chapter candidates are in whole-book merged time while audio streams per
+// file. Files concatenate in order, so cumulative durations map one timeline
+// onto the other. The preview uses its own hidden audio element so the
+// transcript-playback panel is never disturbed.
+
+const previewLeadSeconds = 2;
+const previewTailSeconds = 6;
+
+function locateMergedTime(job, seconds) {
+  const files = job.files || [];
+  let offset = 0;
+  for (let index = 0; index < files.length; index++) {
+    const duration = files[index].duration || 0;
+    if (duration <= 0) return null;
+    if (seconds < offset + duration || index === files.length - 1) {
+      return { index, offset: Math.max(0, Math.min(seconds - offset, duration - 0.25)) };
+    }
+    offset += duration;
+  }
+  return null;
+}
+
+function previewChapterBoundary(job, candidate, rowIndex) {
+  const start = Math.max(0, candidate.start - previewLeadSeconds);
+  const location = locateMergedTime(job, start);
+  if (!location) {
+    toast('Audio unavailable for chapter preview', 'error');
+    return;
+  }
+  const player = el.chapterPreviewPlayer;
+  const fileKey = `${job.id}:${location.index}`;
+  state.preview.active = true;
+  state.preview.row = rowIndex;
+  state.preview.stopAt = location.offset + previewLeadSeconds + previewTailSeconds;
+  markPreviewButtons();
+  const begin = () => {
+    player.currentTime = location.offset;
+    player.play().catch(() => {
+      toast('Preview playback blocked — audio may be unavailable', 'error');
+      stopChapterPreview();
+    });
+  };
+  if (state.preview.fileKey !== fileKey || !player.src) {
+    state.preview.fileKey = fileKey;
+    player.src = `/api/jobs/${job.id}/files/${location.index + 1}/audio`;
+    player.addEventListener('loadedmetadata', begin, { once: true });
+    player.load();
+  } else {
+    begin();
+  }
+}
+
+function stopChapterPreview() {
+  state.preview.active = false;
+  state.preview.row = -1;
+  state.preview.fileKey = '';
+  const player = el.chapterPreviewPlayer;
+  if (player) {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+  markPreviewButtons();
+}
+
+function markPreviewButtons() {
+  for (const button of el.chaptersList.querySelectorAll('.chapter-preview')) {
+    const playing = state.preview.active && Number(button.dataset.previewIndex) === state.preview.row;
+    button.textContent = playing ? 'stop' : 'preview';
+    button.classList.toggle('playing', playing);
+  }
+}
+
 async function detectChapters(job) {
-  el.chaptersDetect.disabled = true;
   el.chaptersStatus.textContent = 'detecting chapter evidence…';
   try {
     const artifact = await api(`/api/jobs/${encodeURIComponent(job.id)}/chapters/detect`, { method: 'POST' });
     if (artifact && artifact.candidates && artifact.candidates.length > 0) {
       state.chapters = artifact;
+      state.chaptersExpanded = true;
       renderChapters(job, artifact);
       el.chaptersStatus.textContent = '';
-      el.chaptersDetect.classList.add('hidden');
+      scrollToPanel(el.chaptersPanel);
     } else {
       el.chaptersStatus.textContent = 'no chapter evidence found in cue sheets, embedded metadata, or transcript text';
     }
+    refreshJobs();
   } catch (error) {
     el.chaptersStatus.textContent = `detection failed: ${error.message}`;
   }
-  el.chaptersDetect.disabled = false;
 }
 
 
@@ -680,6 +1168,7 @@ async function uploadChapters(job) {
     el.chaptersStatus.textContent = `uploaded ${result.chapters} chapters to Audiobookshelf`;
     el.chaptersUpload.classList.add('hidden');
     toast(`Uploaded ${result.chapters} chapters to Audiobookshelf`, 'success');
+    refreshJobs();
   } catch (error) {
     el.chaptersStatus.textContent = `upload failed: ${error.message}`;
     el.chaptersUpload.disabled = false;
@@ -780,6 +1269,7 @@ async function setPair(item, ebook) {
     closePairPicker();
     updateInventoryRow(item);
     if (state.abs.selectedItem === item) renderABSBookPair(item);
+    refreshPipelinePairing(item);
     toast(`Paired "${item.title}" with "${ebook.title}"`, 'success');
   } catch (error) {
     if (fromBookSelection) showABSError(error.message);
@@ -803,6 +1293,7 @@ async function clearPair() {
     closePairPicker();
     updateInventoryRow(item);
     if (state.abs.selectedItem === item) renderABSBookPair(item);
+    refreshPipelinePairing(item);
     toast(`Cleared manual pairing for "${item.title}"`, 'success');
   } catch (error) {
     el.pairResults.innerHTML = `<div class="pair-empty">clear failed: ${escapeHtml(error.message)}</div>`;
@@ -1333,10 +1824,45 @@ function scanProgressFraction(scan) {
   return Math.min(1, Math.max(0, scan.position_seconds / scan.duration_seconds));
 }
 
+// measureThroughput derives measured backend speed (audio seconds per
+// backend-second) from per-file transcription wall times recorded by the
+// worker. Chunked files contribute incrementally: partial chunk timing and
+// partial audio coverage stay proportional, so mid-file measurements are
+// honest. Reused files have no measurement and are skipped.
+function measureThroughput(job) {
+  let audio = 0;
+  let wall = 0;
+  for (const file of job.files || []) {
+    if (!(file.transcribe_seconds > 0) || !(file.duration > 0)) continue;
+    let fraction = 1;
+    if (file.status !== 'complete') {
+      if (!file.chunk_count) continue;
+      fraction = Math.min(1, (file.completed_chunks || 0) / file.chunk_count);
+    }
+    audio += file.duration * fraction;
+    wall += file.transcribe_seconds;
+  }
+  return wall >= 5 && audio > 0 ? audio / wall : null;
+}
+
+// fileTranscribeStart finds when the worker submitted the currently running
+// file to the backend, using the durable event stream. Events use 1-based
+// file indexes.
+function fileTranscribeStart(job, fileIndex) {
+  let latest = null;
+  for (const event of job.events || []) {
+    if (event.file_index !== fileIndex + 1) continue;
+    if (event.stage !== 'transcribe' || !/^sent /.test(event.message || '')) continue;
+    if (!latest || new Date(event.time) > latest) latest = new Date(event.time);
+  }
+  return latest;
+}
+
 function jobProgressFraction(job) {
   let done = 0;
   let total = 0;
-  for (const file of job.files || []) {
+  const throughput = measureThroughput(job);
+  for (const [index, file] of (job.files || []).entries()) {
     const weight = file.duration || 0;
     if (weight <= 0) continue;
     total += weight;
@@ -1345,6 +1871,18 @@ function jobProgressFraction(job) {
     } else if (file.status === 'running') {
       if (file.chunk_count) {
         done += weight * Math.min(1, (file.completed_chunks || 0) / file.chunk_count);
+      } else if (throughput) {
+        // Non-chunked files report no intra-file progress, so estimate it
+        // from measured throughput and the backend submission time. Capped
+        // below completion because the estimate can't see response latency.
+        const started = fileTranscribeStart(job, index);
+        if (started) {
+          const elapsedInFile = (Date.now() - started.getTime()) / 1000;
+          const expected = weight / throughput;
+          if (expected > 0) {
+            done += weight * Math.min(0.9, elapsedInFile / expected);
+          }
+        }
       }
     }
   }
@@ -1357,6 +1895,10 @@ function estimateETA(job) {
   if (elapsed < 5) return null;
   const fraction = jobProgressFraction(job);
   if (!fraction || fraction <= 0.005) return null;
+  // Elapsed-linear extrapolation is the right steady-state estimator here:
+  // overhead and chunk parallelism scale elapsed and measured work equally,
+  // so the ratio absorbs both. Throughput measurements improve the inputs
+  // (intra-file progress) rather than replacing this math.
   const remaining = elapsed * (1 - fraction) / fraction;
   return { remaining, percent: Math.round(fraction * 100) };
 }
@@ -1384,6 +1926,23 @@ async function renderDetail(job) {
   // only populates content. Previously this function forcibly hid the
   // inventory panel on every poll, blanking the library view mid-browse.
   syncDetailVisibility();
+  state.detailJob = job;
+  if (state.pipeline.jobId !== job.id) {
+    state.pipeline = {
+      jobId: job.id,
+      item: undefined,
+      correctionsArtifact: undefined,
+      correctionRunning: false,
+      publishing: false,
+      publishFeedback: '',
+      publishOverwrite: false,
+    };
+    state.correctionsExpanded = false;
+    state.chaptersExpanded = false;
+    stopChapterPreview();
+    loadPipelineExtras(job);
+  }
+  renderPipeline(job);
   loadChapters(job);
   loadCorrections(job);
   el.detailTitle.textContent = job.name;
@@ -1391,15 +1950,6 @@ async function renderDetail(job) {
   el.detailStatus.textContent = job.status;
   el.detailStatus.className = `status ${job.status}`;
   updateDetailProgressBar(job);
-  el.cancelJob.classList.toggle('hidden', job.status !== 'queued' && job.status !== 'running');
-  el.retryJob.classList.toggle('hidden', job.status === 'queued' || job.status === 'running');
-  const canPublish = job.status === 'complete' && job.abs?.item_id;
-  el.publishJob.classList.toggle('hidden', !canPublish);
-  el.publishOverwriteLabel.classList.toggle('hidden', !canPublish);
-  if (!canPublish || state.detailJobId !== job.id) {
-    el.publishStatus.textContent = '';
-    el.publishStatus.className = 'upload-status';
-  }
   state.detailJobId = job.id;
   el.statDuration.textContent = formatDuration(job.duration);
   el.statSegments.textContent = job.segment_count || '—';
@@ -1944,8 +2494,56 @@ function wireEvents() {
   });
   el.inventoryTranscribeSelected.addEventListener('click', batchTranscribeSelected);
   el.chaptersUpload.addEventListener('click', () => { if (state.chaptersJob) uploadChapters(state.chaptersJob); });
-  el.chaptersDetect.addEventListener('click', () => { if (state.chaptersJob) detectChapters(state.chaptersJob); });
-  el.correctionsRun.addEventListener('click', () => { if (state.chaptersJob) runCorrection(state.chaptersJob); });
+  el.correctionsToggle.addEventListener('click', () => {
+    state.correctionsExpanded = !state.correctionsExpanded;
+    if (state.pipeline.correctionsArtifact) renderCorrections(state.pipeline.correctionsArtifact);
+  });
+  el.chaptersToggle.addEventListener('click', () => {
+    state.chaptersExpanded = !state.chaptersExpanded;
+    if (state.chapters && state.chaptersJob) renderChapters(state.chaptersJob, state.chapters);
+  });
+  el.pipelineRows.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-pipeline-action]');
+    if (!button || button.disabled) return;
+    const job = state.detailJob;
+    if (!job) return;
+    switch (button.dataset.pipelineAction) {
+      case 'cancel': cancelJob(job); break;
+      case 'retry': retryJob(job); break;
+      case 'publish': publishJob(job); break;
+      case 'run-correction': runCorrection(job); break;
+      case 'detect-chapters': detectChapters(job); break;
+      case 'pair': openJobPairPicker(job); break;
+      case 'details-corrections':
+        state.correctionsExpanded = true;
+        if (state.pipeline.correctionsArtifact) renderCorrections(state.pipeline.correctionsArtifact);
+        scrollToPanel(el.correctionsPanel);
+        break;
+      case 'details-chapters':
+        state.chaptersExpanded = true;
+        if (state.chapters) renderChapters(job, state.chapters);
+        scrollToPanel(el.chaptersPanel);
+        break;
+      default: break;
+    }
+  });
+  el.pipelineRows.addEventListener('change', (event) => {
+    if (event.target.matches('[data-pipeline-overwrite]')) {
+      state.pipeline.publishOverwrite = event.target.checked;
+    }
+  });
+  el.chapterPreviewPlayer.addEventListener('timeupdate', () => {
+    if (state.preview.active && el.chapterPreviewPlayer.currentTime >= state.preview.stopAt) {
+      stopChapterPreview();
+    }
+  });
+  el.chapterPreviewPlayer.addEventListener('ended', stopChapterPreview);
+  el.chapterPreviewPlayer.addEventListener('error', () => {
+    if (state.preview.active) {
+      toast('Chapter preview audio unavailable', 'error');
+      stopChapterPreview();
+    }
+  });
   el.pairModalClose.addEventListener('click', closePairPicker);
   el.pairModal.addEventListener('click', (event) => { if (event.target === el.pairModal) closePairPicker(); });
   el.pairSearch.addEventListener('input', renderPairResults);
@@ -2011,62 +2609,6 @@ function wireEvents() {
   });
   el.audioPlayer.addEventListener('timeupdate', () => updatePlaybackHighlight());
   el.audioPlayer.addEventListener('seeked', () => updatePlaybackHighlight(true));
-  el.cancelJob.addEventListener('click', async () => {
-    if (!state.selectedId) return;
-    try {
-      await api(`/api/jobs/${state.selectedId}/cancel`, { method: 'POST' });
-      await refreshJobs();
-    } catch (error) {
-      el.detailError.textContent = error.message;
-      el.detailError.classList.remove('hidden');
-    }
-  });
-
-  el.publishJob.addEventListener('click', async () => {
-    if (!state.selectedId) return;
-    const jobId = state.selectedId;
-    el.publishJob.disabled = true;
-    el.publishStatus.className = 'upload-status';
-    el.publishStatus.textContent = 'Publishing transcript sidecars…';
-    try {
-      const result = await api(`/api/jobs/${jobId}/publish`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formats: ['vtt', 'srt'], overwrite: el.publishOverwrite.checked }),
-      });
-      const failed = (result.files || []).filter(file => file.status === 'failed');
-      const skipped = (result.files || []).filter(file => file.status === 'skipped');
-      const published = (result.files || []).filter(file => file.status === 'published');
-      const partial = (result.files || []).filter(file => file.partial);
-      if (state.selectedId === jobId) {
-        el.publishStatus.textContent = `published ${published.length} file(s), skipped ${skipped.length}, failed ${failed.length}${partial.length ? ` · ${partial.length} partially written` : ''}${result.scan_triggered ? ' · Audiobookshelf scan triggered' : ''}${result.scan_error ? ` · scan error: ${result.scan_error}` : ''}${result.state_error ? ` · ${result.state_error}` : ''}`;
-        if (failed.length || result.state_error) el.publishStatus.className = 'upload-status error';
-      }
-      await refreshJobs();
-    } catch (error) {
-      if (state.selectedId === jobId) {
-        el.publishStatus.className = 'upload-status error';
-        el.publishStatus.textContent = error.message;
-      }
-    } finally {
-      el.publishJob.disabled = false;
-    }
-  });
-
-  el.retryJob.addEventListener('click', async () => {
-    if (!state.selectedId) return;
-    try {
-      await api(`/api/jobs/${state.selectedId}/retry`, { method: 'POST' });
-      resetPlayback();
-      state.transcriptJobId = null;
-      state.transcript = null;
-      await refreshJobs();
-    } catch (error) {
-      el.detailError.textContent = error.message;
-      el.detailError.classList.remove('hidden');
-    }
-  });
-
   el.copyText.addEventListener('click', async () => {
     if (!state.selectedId) return;
     const response = await fetch(`/api/jobs/${state.selectedId}/download/txt`);
