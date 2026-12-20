@@ -29,6 +29,9 @@ func automationFixture(t *testing.T) (*httptest.Server, *Store, *Server, *Schedu
 	mux.HandleFunc("/api/libraries", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"libraries": []abs.Library{{ID: "lib-1", Name: "Audiobooks", MediaType: "book"}}})
 	})
+	mux.HandleFunc("/api/libraries/lib-1/items", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(abs.LibraryItemsPage{Results: []abs.LibraryItem{{ID: "item-auto"}}, Total: 1, Limit: 100})
+	})
 	mux.HandleFunc("/api/items/item-auto", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(item)
 	})
@@ -129,5 +132,40 @@ func TestSchedulerRespectsExclusion(t *testing.T) {
 	scheduler.tick(context.Background())
 	if got := len(store.List()); got != 0 {
 		t.Fatalf("excluded item was automated: %d jobs", got)
+	}
+}
+
+func TestSchedulerRescansWithAutomationDisabled(t *testing.T) {
+	fake, store, api, _ := automationFixture(t)
+	defer fake.Close()
+	// Stale inventory: the row is older than the scan interval, so the next
+	// tick must rescan even though job automation is disabled.
+	_, err := store.DB().Exec(`INSERT INTO inventory_items(item_id, library_id, title, coverage, duration, last_scan, audio_files, complete_files, missing_vtt, missing_srt, has_ebook, auto_attempts, excluded)
+		VALUES('item-auto','lib-1','Automation Book','missing',3600,?,1,0,1,1,0,0,0)`, time.Now().Add(-2*time.Hour).Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduler := NewScheduler(api, AutomationConfig{Enabled: false, ScanInterval: time.Hour})
+	scheduler.tick(context.Background())
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var lastScan int64
+		if err := store.DB().QueryRow(`SELECT last_scan FROM inventory_items WHERE item_id='item-auto'`).Scan(&lastScan); err == nil {
+			if time.Since(time.Unix(lastScan, 0)) < time.Minute {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	var lastScan int64
+	if err := store.DB().QueryRow(`SELECT last_scan FROM inventory_items WHERE item_id='item-auto'`).Scan(&lastScan); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(time.Unix(lastScan, 0)) >= time.Minute {
+		t.Fatalf("scan did not refresh inventory with automation disabled; last_scan %v ago", time.Since(time.Unix(lastScan, 0)))
+	}
+	if jobs := store.List(); len(jobs) != 0 {
+		t.Fatalf("disabled automation must not create jobs, got %d", len(jobs))
 	}
 }

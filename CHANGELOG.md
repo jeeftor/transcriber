@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Keep library scans fresh without opting into automation: the scan scheduler is always-on whenever Audiobookshelf is configured, since scanning is read-only — coverage inventory and chapter-hygiene snapshots now refresh on the configured scan interval even when automatic transcription is disabled, and a first scan runs at startup when data is missing or stale.
+- Warn on stale scan data: the chapter hygiene dashboard flags when the newest scan is older than the scan interval, and the reported scan time now survives server restarts by falling back to persisted inventory rows instead of resetting to "not scanned yet".
+
 ## 0.18.0
 
 - Detect stale published sidecars by content instead of timestamps: the server records a hash of the published artifact bytes and flags the publish row out-of-date whenever the current artifacts no longer match — covering rebuilt corrections, retranscription, and any other artifact change — without false positives when re-running corrections reproduces identical bytes.

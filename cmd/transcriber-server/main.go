@@ -137,6 +137,7 @@ func main() {
 	manager.Start(ctx)
 	manager.BackendPool().StartProbing(ctx, 30*time.Second)
 
+	apiScanInterval, _ := time.ParseDuration(cfg.Automation.ScanInterval)
 	api := server.NewServer(manager, backends, server.Config{
 		DefaultModel:       cfg.Transcription.Model,
 		UploadMaxBytes:     cfg.Server.UploadMaxBytes,
@@ -146,6 +147,7 @@ func main() {
 		ABSLibraryRoots:    cfg.Audiobookshelf.LibraryRoots,
 		ABSPathMappings:    cfg.Audiobookshelf.PathMappings,
 		Settings:           settings.Editor,
+		ScanInterval:       apiScanInterval,
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.Server.Listen,
@@ -153,7 +155,10 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	if cfg.Automation.Enabled {
+	// The scan scheduler runs whenever Audiobookshelf is configured, even with
+	// automation disabled: scanning is read-only and keeps inventory and
+	// chapter-hygiene snapshots fresh. Only job creation is opt-in.
+	if absClient != nil {
 		scanInterval, err := time.ParseDuration(cfg.Automation.ScanInterval)
 		if err != nil {
 			log.Fatalf("parse automation scan interval: %v", err)
@@ -163,7 +168,7 @@ func main() {
 			log.Fatalf("parse automation failure cooldown: %v", err)
 		}
 		scheduler := server.NewScheduler(api, server.AutomationConfig{
-			Enabled:           true,
+			Enabled:           cfg.Automation.Enabled,
 			ScanInterval:      scanInterval,
 			MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
 			MaxJobsPerHour:    cfg.Automation.MaxJobsPerHour,

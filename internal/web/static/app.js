@@ -1763,6 +1763,7 @@ async function loadChapterHygiene() {
     state.hygiene.items = data.items || [];
     state.hygiene.summary = data.summary;
     state.hygiene.scanning = Boolean(data.scanning);
+    state.hygiene.scanStale = Boolean(data.scan_stale);
     state.hygiene.lastScan = data.last_scan || '';
     state.hygiene.lastError = data.last_error || '';
     state.hygiene.loaded = true;
@@ -1800,12 +1801,16 @@ function renderHygieneStats(summary) {
 function renderChapterHygiene() {
   const hyg = state.hygiene;
   const summary = hyg.summary;
+  if (hyg.scanning || hyg.lastError || !(summary && summary.total > 0)) {
+    el.hygieneStatus.classList.remove('hygiene-status-stale');
+  }
   if (hyg.scanning) {
     el.hygieneStatus.textContent = 'scanning Audiobookshelf libraries…';
   } else if (hyg.lastError) {
     el.hygieneStatus.textContent = `scan failed: ${hyg.lastError}`;
   } else if (summary && summary.total > 0) {
-    el.hygieneStatus.textContent = `${summary.total} books indexed${hyg.lastScan ? ` · last scan ${new Date(hygieneTimestamp(hyg.lastScan)).toLocaleString()}` : ''}`;
+    el.hygieneStatus.textContent = `${summary.total} books indexed${hyg.lastScan ? ` · last scan ${new Date(hygieneTimestamp(hyg.lastScan)).toLocaleString()}` : ''}${hyg.scanStale ? ' — scan data is stale, changes made inside Audiobookshelf may be missing' : ''}`;
+    el.hygieneStatus.classList.toggle('hygiene-status-stale', hyg.scanStale);
   } else {
     el.hygieneStatus.textContent = 'chapter inventory not scanned yet — run a scan';
   }

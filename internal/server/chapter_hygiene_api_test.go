@@ -389,3 +389,50 @@ func TestChapterBackupRestoreAllowsEmptyOriginalChapterList(t *testing.T) {
 		t.Fatalf("empty restore did not send an explicit empty chapter array: %+v", fake.chapterPayloads)
 	}
 }
+
+func TestChapterHygieneScanStaleness(t *testing.T) {
+	fake := newChapterFakeABS(t)
+	store := testStore(t)
+	client, err := abs.NewClient(fake.server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanner := NewScanner(store.DB(), client)
+	if err := scanner.Scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for scanner.Scanning() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	readStale := func(t *testing.T, interval time.Duration) (bool, string) {
+		t.Helper()
+		manager := NewManager(store, nil, 1, time.Hour, false)
+		manager.SetABSClient(client)
+		api := httptest.NewServer(NewServer(manager, nil, Config{ABSClient: client, ScanInterval: interval}).Routes())
+		defer api.Close()
+		response, err := http.Get(api.URL + "/api/abs/chapter-hygiene")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var list chapterHygieneListResponse
+		if err := json.NewDecoder(response.Body).Decode(&list); err != nil {
+			t.Fatal(err)
+		}
+		return list.ScanStale, list.LastScan
+	}
+
+	stale, lastScan := readStale(t, time.Nanosecond)
+	if lastScan == "" {
+		t.Fatal("expected last_scan to be reported after a scan")
+	}
+	if !stale {
+		t.Fatal("scan older than the scan interval should report scan_stale")
+	}
+	stale, _ = readStale(t, time.Hour)
+	if stale {
+		t.Fatal("fresh scan must not report scan_stale")
+	}
+}

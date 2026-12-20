@@ -18,7 +18,10 @@ type AutomationConfig struct {
 	AutoPublish       bool
 }
 
-// Scheduler implements the conservative library automation loop. It is
+// Scheduler implements the library scan and conservative automation loop.
+// Scanning is always-on whenever Audiobookshelf is configured: it is read-only
+// against the server and keeps the inventory and chapter-hygiene snapshots
+// from going silently stale. Job automation remains strictly opt-in and is
 // deliberately simple and defensive: no more than MaxConcurrentJobs automated
 // jobs at once, shortest books first, capped attempts, cooldown after failure,
 // and non-overwriting publish. All destructive-adjacent behavior (publish) is
@@ -32,18 +35,20 @@ func NewScheduler(server *Server, config AutomationConfig) *Scheduler {
 	return &Scheduler{server: server, config: config}
 }
 
-// Start runs the automation loop until ctx is canceled. It returns
-// immediately when automation is disabled or prerequisites are missing.
+// Start runs the scan and automation loop until ctx is canceled. It returns
+// immediately when prerequisites are missing. Scanning runs regardless of the
+// automation enabled flag; only job creation is gated by it.
 func (s *Scheduler) Start(ctx context.Context) {
-	if !s.config.Enabled {
-		return
-	}
 	if s.server.scanner == nil || s.server.manager == nil {
-		log.Printf("automation disabled: Audiobookshelf inventory scanner is unavailable")
+		log.Printf("library scan scheduler disabled: Audiobookshelf inventory scanner is unavailable")
 		return
 	}
-	log.Printf("nightly automation enabled: scan every %s, max %d concurrent job(s), %d attempts, cooldown %s, auto-publish %v",
-		s.config.ScanInterval, s.config.MaxConcurrentJobs, s.config.MaxAttempts, s.config.FailureCooldown, s.config.AutoPublish)
+	if s.config.Enabled {
+		log.Printf("nightly automation enabled: scan every %s, max %d concurrent job(s), %d attempts, cooldown %s, auto-publish %v",
+			s.config.ScanInterval, s.config.MaxConcurrentJobs, s.config.MaxAttempts, s.config.FailureCooldown, s.config.AutoPublish)
+	} else {
+		log.Printf("library scan scheduler enabled: scan every %s (job automation is opt-in and disabled)", s.config.ScanInterval)
+	}
 	// The first tick runs promptly at startup: a restart inside the nightly
 	// window should continue work rather than waiting a full interval.
 	s.tick(ctx)
@@ -61,8 +66,11 @@ func (s *Scheduler) Start(ctx context.Context) {
 
 func (s *Scheduler) tick(ctx context.Context) {
 	store := s.server.manager.Store()
-	s.processTerminalJobs(ctx, store)
 	s.maybeRescan(ctx, store)
+	if !s.config.Enabled {
+		return
+	}
+	s.processTerminalJobs(ctx, store)
 	s.enqueueCandidates(ctx, store)
 }
 

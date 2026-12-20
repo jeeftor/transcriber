@@ -34,6 +34,7 @@ type Config struct {
 	ABSLibraryRoots    []string
 	ABSPathMappings    []config.PathMapping
 	Settings           *config.Editor
+	ScanInterval       time.Duration
 }
 
 type Server struct {
