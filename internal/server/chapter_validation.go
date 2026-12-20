@@ -124,6 +124,35 @@ func loadValidationTranscript(jobDir string) (transcribe.Transcript, error) {
 	return transcript, nil
 }
 
+// validationTranscriptUsability classifies what chapter validation can learn
+// from a transcript. Timed segments are the minimum: heading observation
+// synthesizes approximate word positions inside them. Real word timings
+// additionally unlock pause evidence, so a segment-only transcript is usable
+// but degraded. A transcript without timed segments at all — for example one
+// produced by a backend that returns no timestamps — offers no evidence at
+// any position, and validating it would only manufacture confusion.
+func validationTranscriptUsability(transcript transcribe.Transcript) (usable bool, degraded bool, reason string) {
+	timed := false
+	realWords := false
+	for _, segment := range transcript.Segments {
+		if segment.End > segment.Start {
+			timed = true
+		}
+		if len(segment.Words) > 0 {
+			realWords = true
+		}
+	}
+	if !timed {
+		return false, false, "the newest transcript has no timing data — the transcription backend did not return segment timestamps, so retranscribe with a timestamp-capable backend to validate chapters"
+	}
+	if !realWords {
+		// Heading observation falls back to evenly distributing tokens inside
+		// segments, but pause evidence requires authoritative word timings.
+		return true, true, ""
+	}
+	return true, false, ""
+}
+
 func median(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
@@ -382,6 +411,15 @@ func validateChapterBaseline(itemID, jobID string, transcript transcribe.Transcr
 		artifact.UnmatchedObservations = append(artifact.UnmatchedObservations, observation)
 	}
 	return artifact
+}
+
+// recordChapterValidationUnavailable persists a definitive negative answer so
+// the dashboard explains why validation cannot help this book instead of
+// failing silently or repeating the same error on every attempt.
+func recordChapterValidationUnavailable(ctx context.Context, db *sql.DB, itemID, jobID, reason string) error {
+	_, err := db.ExecContext(ctx, `UPDATE chapter_hygiene_items SET validation_status='unavailable', validation_checked_at=?, validation_job_id=?, validation_json='', validation_summary=? WHERE item_id=?`,
+		time.Now().Unix(), jobID, reason, itemID)
+	return err
 }
 
 func recordChapterValidation(ctx context.Context, db *sql.DB, itemID, jobID string, artifact *ChapterValidationArtifact) error {

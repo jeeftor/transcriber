@@ -111,7 +111,7 @@ Items without an ASIN can first use Audiobookshelf quick metadata match. The UI 
 
 ### CH-10: Transcript-backed validation — implemented
 
-Validation uses the newest completed transcript job linked to the Audiobookshelf item. It does not require source audio. The baseline may be:
+Validation uses the newest completed transcript job linked to the Audiobookshelf item. It does not require source audio. Validation requires timed transcript segments: backends that return no timestamps produce transcripts with no positional evidence, and validating them is impossible. The detail probe reports validation availability before the operator clicks — no completed transcription, missing artifact, untimed transcript, or degraded segment-only timing (spoken headings only, no pause evidence) — and attempting validation on an untimed transcript records a persistent `unavailable` validation state with the explanation instead of failing identically on every attempt. The baseline may be:
 
 - `auto` — prefer provider lookup chapters when the current ABS chapter list is weak (`none`, `single`, or `file`); otherwise use current chapters
 - `current` — current Audiobookshelf chapters

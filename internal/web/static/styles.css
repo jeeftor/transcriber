@@ -1067,6 +1067,7 @@ button.chapter-preview.playing::before {
 .hygiene-stat span { color: var(--muted); font-size: .76rem; }
 .hygiene-stat-warn strong { color: var(--warn); }
 .hygiene-status-stale { color: var(--warn); }
+.hygiene-validation-limit { color: var(--warn); font-size: 0.85em; margin: 0.3rem 0 0; }
 .hygiene-stat-good strong { color: var(--good); }
 .hygiene-stat-accent strong { color: var(--accent-strong); }
 .hygiene-layout {

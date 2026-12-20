@@ -95,3 +95,29 @@ func TestValidateChapterBaselineBoostsConsistentPauseOffsets(t *testing.T) {
 		}
 	}
 }
+
+func TestValidationTranscriptUsability(t *testing.T) {
+	usable, degraded, _ := validationTranscriptUsability(validationTranscriptFixture())
+	if !usable || degraded {
+		t.Fatalf("word-timed transcript should be fully usable, got usable=%v degraded=%v", usable, degraded)
+	}
+
+	// Segment-only timings: headings can still be observed, pause evidence cannot.
+	segmentsOnly := transcribe.Transcript{Duration: 10, Segments: []transcribe.Segment{{Start: 0, End: 5, Text: "chapter one"}}}
+	usable, degraded, _ = validationTranscriptUsability(segmentsOnly)
+	if !usable || !degraded {
+		t.Fatalf("segment-only transcript should be usable but degraded, got usable=%v degraded=%v", usable, degraded)
+	}
+
+	// No timing data at all: validation cannot learn anything.
+	untimed := transcribe.Transcript{Duration: 0, Segments: []transcribe.Segment{{Start: 0, End: 0, Text: "chapter one"}}}
+	usable, _, reason := validationTranscriptUsability(untimed)
+	if usable || reason == "" {
+		t.Fatalf("untimed transcript should be unusable with an explanation, got usable=%v reason=%q", usable, reason)
+	}
+	empty := transcribe.Transcript{}
+	usable, _, reason = validationTranscriptUsability(empty)
+	if usable || reason == "" {
+		t.Fatalf("empty transcript should be unusable with an explanation, got usable=%v reason=%q", usable, reason)
+	}
+}
