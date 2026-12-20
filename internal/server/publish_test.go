@@ -464,3 +464,117 @@ func TestPublishJobWritesExactSidecarsAndScansItem(t *testing.T) {
 		t.Fatalf("scan count after skipped publish = %d, want 1", scanCount)
 	}
 }
+
+func TestPublishStalenessTracksArtifactContent(t *testing.T) {
+	libraryRoot := t.TempDir()
+	bookDir := filepath.Join(libraryRoot, "Author", "Book")
+	if err := os.MkdirAll(bookDir, 0o755); err != nil {
+		t.Fatalf("mkdir book: %v", err)
+	}
+	audioPath := filepath.Join(bookDir, "01.mp3")
+	if err := os.WriteFile(audioPath, []byte("audio bytes"), 0o644); err != nil {
+		t.Fatalf("write audio: %v", err)
+	}
+	absServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/items/item-1/scan" && r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer absServer.Close()
+	absClient, err := abs.NewClient(absServer.URL, "token")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	manager := NewManager(store, nil, 1, time.Second, false)
+	jobID, jobDir, err := manager.AllocateJob()
+	if err != nil {
+		t.Fatalf("AllocateJob: %v", err)
+	}
+	serverPath := "/data/audiobooks/Author/Book/01.mp3"
+	if err := store.Add(&Job{
+		ID: jobID, Name: "Fixture", Model: "fixture", Status: StatusComplete, CreatedAt: time.Now(),
+		ABS:   &ABSJobSource{ItemID: "item-1", LibraryID: "lib-1"},
+		Files: []AudioFile{{Name: "01.mp3", Status: StatusComplete, Source: &AudioFileSource{Type: "abs-file", ItemID: "item-1", Ino: "11", ServerPath: serverPath}}},
+	}); err != nil {
+		t.Fatalf("Add job: %v", err)
+	}
+	artifactsDir := filepath.Join(jobDir, "files")
+	if err := os.MkdirAll(artifactsDir, 0o755); err != nil {
+		t.Fatalf("mkdir artifacts: %v", err)
+	}
+	vtt := "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello\n\n"
+	srt := "1\n00:00:01,000 --> 00:00:02,000\nhello\n\n"
+	for name, data := range map[string]string{"001.vtt": vtt, "001.srt": srt} {
+		if err := os.WriteFile(filepath.Join(artifactsDir, name), []byte(data), 0o644); err != nil {
+			t.Fatalf("write artifact %s: %v", name, err)
+		}
+	}
+	api := httptest.NewServer(NewServer(manager, nil, Config{
+		ABSClient:       absClient,
+		ABSLibraryRoots: []string{libraryRoot},
+		ABSPathMappings: []config.PathMapping{{Server: "/data/audiobooks", Local: libraryRoot}},
+	}).Routes())
+	defer api.Close()
+
+	resp, err := http.Post(api.URL+"/api/jobs/"+jobID+"/publish", "application/json", strings.NewReader(`{"overwrite":true}`))
+	if err != nil {
+		t.Fatalf("publish request: %v", err)
+	}
+	resp.Body.Close()
+
+	stale := func() bool {
+		t.Helper()
+		resp, err := http.Get(api.URL + "/api/jobs/" + jobID)
+		if err != nil {
+			t.Fatalf("get job: %v", err)
+		}
+		defer resp.Body.Close()
+		var detail Job
+		if err := json.NewDecoder(resp.Body).Decode(&detail); err != nil {
+			t.Fatalf("decode job: %v", err)
+		}
+		if len(detail.Files) != 1 {
+			t.Fatalf("detail files = %+v", detail.Files)
+		}
+		return detail.Files[0].PublishStale
+	}
+
+	stored, err := store.Get(jobID)
+	if err != nil {
+		t.Fatalf("Get job: %v", err)
+	}
+	if stored.Files[0].PublishedSHA == "" {
+		t.Fatalf("publish did not record the artifact fingerprint: %+v", stored.Files[0])
+	}
+	if stale() {
+		t.Fatal("fresh publish incorrectly flagged stale")
+	}
+
+	// A retranscription rewriting the artifacts with different content after
+	// the publish must flag the library sidecars as stale.
+	if err := os.WriteFile(filepath.Join(artifactsDir, "001.vtt"), []byte("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello corrected world\n\n"), 0o644); err != nil {
+		t.Fatalf("rewrite vtt: %v", err)
+	}
+	completedAt := time.Now().Add(time.Second)
+	if err := store.Update(jobID, func(j *Job) { j.CompletedAt = &completedAt }); err != nil {
+		t.Fatalf("update completion: %v", err)
+	}
+	if !stale() {
+		t.Fatal("rewritten artifact after publish was not flagged stale")
+	}
+
+	// A byte-identical rebuild must not flag: timestamps alone are not proof
+	// the library content diverged.
+	if err := os.WriteFile(filepath.Join(artifactsDir, "001.vtt"), []byte(vtt), 0o644); err != nil {
+		t.Fatalf("restore vtt: %v", err)
+	}
+	if stale() {
+		t.Fatal("byte-identical artifact rebuild incorrectly flagged stale")
+	}
+}

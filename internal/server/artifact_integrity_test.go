@@ -112,7 +112,7 @@ func TestPublishRejectsChangedAudio(t *testing.T) {
 		Source: &AudioFileSource{Type: "abs-file", ServerPath: audio, Size: 3},
 	}}}
 	api := NewServer(manager, nil, Config{ABSLibraryRoots: []string{library}})
-	if _, err := api.publishOneFile(job, 0, []string{"vtt"}, false, false); err == nil {
+	if _, _, err := api.publishOneFile(job, 0, []string{"vtt"}, false, false); err == nil {
 		t.Fatal("sidecar published beside audio with a different size from the recorded source")
 	}
 }

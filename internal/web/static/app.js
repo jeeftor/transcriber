@@ -334,7 +334,7 @@ function detailFingerprint(job) {
     job.segment_count, job.backend_name, job.chapter_count, job.correction_count,
     job.chapters_uploaded_count,
     job.event_count ?? (job.events || []).length,
-    (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.published_at, f.input_expired]),
+    (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.published_at, f.publish_stale, f.input_expired]),
   ]);
 }
 
@@ -633,23 +633,14 @@ function pipelineRowHtml(row, index) {
     </div>`;
 }
 
-// publishStaleness compares per-file publish timestamps against the current
-// correction artifact. Publishing prefers corrected artifacts whenever a valid
-// correction exists, so a sidecar written before the artifact was last rebuilt
-// still carries pre-correction text in the library. An absent or invalid
-// artifact means publishing could only reproduce what is already there, so
-// nothing is flagged in that case.
+// publishStaleness reads the server-computed per-file flag. The server
+// fingerprints the exact artifact bytes written for each sidecar and compares
+// them against what a publish would write today whenever the artifact lineage
+// is suspect (retranscription completed or corrections rebuilt after the
+// publish), so the flag covers both correction and retranscription staleness
+// without false positives on byte-identical rebuilds.
 function publishStaleness(job) {
-  const artifact = state.pipeline.correctionsArtifact;
-  const correctedAt = artifact?.corrected_at ? Date.parse(artifact.corrected_at) : 0;
-  if (!correctedAt) return { count: 0, files: [] };
-  // Skipped files count too: a no-overwrite publish attempt rewrites their
-  // status to skipped but leaves both the older published_at and the older
-  // library sidecar in place. Files without any publish timestamp were never
-  // written by this server, so there is nothing to compare.
-  const stale = (job.files || []).filter(file =>
-    (file.publish_status === 'published' || file.publish_status === 'skipped') &&
-    file.published_at && Date.parse(file.published_at) < correctedAt);
+  const stale = (job.files || []).filter(file => file.publish_stale);
   return { count: stale.length, files: stale };
 }
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -108,7 +110,7 @@ func (s *Server) publishJobSidecars(ctx context.Context, job Job, formats []stri
 	var stateError error
 	for index, audioFile := range job.Files {
 		result := publishFileResult{Index: index + 1, Name: audioFile.Name}
-		formatsWritten, err := s.publishOneFile(job, index, formats, overwrite, corrected)
+		formatsWritten, contentSHA, err := s.publishOneFile(job, index, formats, overwrite, corrected)
 		if err != nil {
 			// publishOneFile returns formats that were successfully renamed before
 			// the failure. Do not erase that evidence: silently omitting it would
@@ -143,6 +145,7 @@ func (s *Server) publishJobSidecars(ctx context.Context, job Job, formats []stri
 			if result.Status == "published" || result.Partial {
 				publishedAt := time.Now()
 				j.Files[index].PublishedAt = &publishedAt
+				j.Files[index].PublishedSHA = contentSHA
 			}
 		}); updateErr != nil && stateError == nil {
 			stateError = updateErr
@@ -190,20 +193,64 @@ func normalizePublishFormats(formats []string) ([]string, error) {
 	return result, nil
 }
 
-func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite, corrected bool) ([]string, error) {
+// publishArtifactPath selects the artifact a publish would copy for one file
+// and format: the EPUB-corrected variant when a valid correction exists, the
+// pristine transcription artifact otherwise.
+func publishArtifactPath(jobDir string, index int, format string, corrected bool) string {
+	if corrected {
+		return filepath.Join(jobDir, "files", fmt.Sprintf("%03d.corrected.%s", index+1, format))
+	}
+	return filepath.Join(jobDir, "files", fmt.Sprintf("%03d.%s", index+1, format))
+}
+
+// hashArtifactPairs fingerprints the exact artifact bytes behind one
+// published sidecar set. Format names are part of the input so a format mixup
+// can never collide with different content, and iteration order is sorted so
+// the hash is independent of request ordering.
+func hashArtifactPairs(pairs map[string][]byte) string {
+	formats := make([]string, 0, len(pairs))
+	for format := range pairs {
+		formats = append(formats, format)
+	}
+	sort.Strings(formats)
+	h := sha256.New()
+	for _, format := range formats {
+		h.Write([]byte(format))
+		h.Write([]byte{0})
+		h.Write(pairs[format])
+		h.Write([]byte{0})
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// currentPublishArtifactSHA re-reads the artifacts a publish would use today
+// and fingerprints them with the same function recorded at publish time.
+func currentPublishArtifactSHA(jobDir string, index int, formats []string, corrected bool) (string, error) {
+	pairs := make(map[string][]byte, len(formats))
+	for _, format := range formats {
+		data, err := os.ReadFile(publishArtifactPath(jobDir, index, format, corrected))
+		if err != nil {
+			return "", err
+		}
+		pairs[format] = data
+	}
+	return hashArtifactPairs(pairs), nil
+}
+
+func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite, corrected bool) ([]string, string, error) {
 	if index < 0 || index >= len(job.Files) {
-		return nil, errors.New("invalid file index")
+		return nil, "", errors.New("invalid file index")
 	}
 	audioFile := job.Files[index]
 	if audioFile.Source == nil || audioFile.Source.ServerPath == "" {
-		return nil, errors.New("file has no Audiobookshelf source path")
+		return nil, "", errors.New("file has no Audiobookshelf source path")
 	}
 	audioPath := s.directAudioPath(audioFile.Source.ServerPath)
 	if audioPath == "" {
-		return nil, errors.New("direct library file is unavailable; configure/mount ABS library roots")
+		return nil, "", errors.New("direct library file is unavailable; configure/mount ABS library roots")
 	}
 	if err := s.validateMountedAudio(job, index, audioPath); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	type pendingWrite struct {
@@ -228,41 +275,89 @@ func (s *Server) publishOneFile(job Job, index int, formats []string, overwrite,
 		if err == nil {
 			nonRegularCollision := targetInfo.IsDir() || !targetInfo.Mode().IsRegular() && targetInfo.Mode()&os.ModeSymlink == 0
 			if nonRegularCollision {
-				return nil, fmt.Errorf("%s sidecar path is occupied by a non-regular file", format)
+				return nil, "", fmt.Errorf("%s sidecar path is occupied by a non-regular file", format)
 			}
 			if !overwrite {
 				skipped = true
 				continue
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("stat %s sidecar: %v", format, redactFilesystemError(err))
+			return nil, "", fmt.Errorf("stat %s sidecar: %v", format, redactFilesystemError(err))
 		}
 
-		artifactPath := filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.%s", index+1, format))
 		// EPUB-corrected sidecars supersede pristine ones when present: every
 		// replacement is recorded in corrections.json and the pristine artifact
 		// remains on disk for audit.
-		if corrected {
-			artifactPath = filepath.Join(s.manager.Store().JobDir(job.ID), "files", fmt.Sprintf("%03d.corrected.%s", index+1, format))
-		}
-		data, err := os.ReadFile(artifactPath)
+		data, err := os.ReadFile(publishArtifactPath(s.manager.Store().JobDir(job.ID), index, format, corrected))
 		if err != nil {
-			return nil, fmt.Errorf("read %s artifact: %v", format, redactFilesystemError(err))
+			return nil, "", fmt.Errorf("read %s artifact: %v", format, redactFilesystemError(err))
 		}
 		pending = append(pending, pendingWrite{format: format, target: target, data: data})
 	}
 	if len(pending) == 0 && skipped {
-		return nil, nil
+		return nil, "", nil
 	}
 
 	written := make([]string, 0, len(pending))
+	pairs := make(map[string][]byte, len(pending))
 	for _, write := range pending {
 		if err := writeFileAtomic(write.target, write.data, 0o644); err != nil {
-			return written, fmt.Errorf("write %s sidecar: %v", write.format, err)
+			return written, hashArtifactPairs(pairs), fmt.Errorf("write %s sidecar: %v", write.format, err)
 		}
 		written = append(written, write.format)
+		pairs[write.format] = write.data
 	}
-	return written, nil
+	return written, hashArtifactPairs(pairs), nil
+}
+
+// annotatePublishStaleness marks files whose library sidecars no longer match
+// the artifacts a publish would write today. Two artifact-write events can
+// stale a publish: retranscription completing and EPUB corrections rebuilding.
+// Both are rare after publishing, so the expensive part — re-reading and
+// hashing current artifacts — runs only when a timestamp says the artifact
+// lineage is actually suspect. Skipped files count too: a no-overwrite
+// publish attempt rewrites their status but leaves the older library sidecar
+// in place. Files published before hashing existed carry no fingerprint and
+// are never flagged; one republish migrates them.
+func (s *Server) annotatePublishStaleness(ctx context.Context, job *Job) {
+	if job == nil || s.manager == nil {
+		return
+	}
+	jobDir := s.manager.Store().JobDir(job.ID)
+	correctionsPath := filepath.Join(jobDir, "corrections.json")
+	for index := range job.Files {
+		file := &job.Files[index]
+		if file.PublishedSHA == "" || file.PublishedAt == nil {
+			continue
+		}
+		if file.PublishStatus != "published" && file.PublishStatus != "skipped" {
+			continue
+		}
+		suspect := job.CompletedAt != nil && job.CompletedAt.After(*file.PublishedAt)
+		if !suspect {
+			// corrections.json is rewritten on every correction pass and its
+			// mtime tracks the artifact build closely enough to gate on; the
+			// precise validity/content evaluation below decides the result.
+			if stat, err := os.Stat(correctionsPath); err == nil && stat.ModTime().After(*file.PublishedAt) {
+				suspect = true
+			}
+		}
+		if !suspect {
+			continue
+		}
+		formats := file.PublishedFormats
+		if len(formats) == 0 {
+			formats = []string{"vtt", "srt"}
+		}
+		corrected := s.manager.currentCorrection(ctx, *job) != nil
+		current, err := currentPublishArtifactSHA(jobDir, index, formats, corrected)
+		if err != nil {
+			// Missing artifacts cannot be republished anyway, so there is no
+			// actionable staleness to report.
+			continue
+		}
+		file.PublishStale = current != file.PublishedSHA
+	}
 }
 
 func transcriptSidecarPath(audioPath, format string) string {
