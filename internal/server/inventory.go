@@ -320,6 +320,11 @@ func (s *Scanner) pruneMissing(scanned map[string]bool) error {
 		if _, err := tx.Exec(`DELETE FROM chapter_hygiene_items WHERE item_id=?`, id); err != nil {
 			return err
 		}
+		// Backups for a removed book are unreachable through every UI and API
+		// path; keeping them would be unbounded dead weight, not safety.
+		if _, err := tx.Exec(`DELETE FROM chapter_backups WHERE item_id=?`, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

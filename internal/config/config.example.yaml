@@ -30,3 +30,8 @@ automation:
   max_attempts: 3
   failure_cooldown: 24h
   auto_publish: false
+
+retention:
+  input_keep_days: 0
+  chunk_keep_days: 0
+  chapter_backup_keep: 25

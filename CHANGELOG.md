@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Bound chapter backup growth: the retention janitor now keeps the newest 25 backups per book by default (`retention.chapter_backup_keep`, zero keeps everything) and drops backups for books that no longer exist in the library — previously every backup lived forever, including unreachable ones for removed books. Orphan pruning never runs on an empty inventory, so a failed or never-completed scan cannot masquerade as mass removal.
+
 ## 0.20.0
 
 - Explain when chapter validation cannot help: the hygiene detail now probes the newest transcript before you click validate — no completed transcription, missing artifact, or timing-free transcripts (backends without timestamp support) each produce a specific explanation next to a disabled validate action. Validation attempts on untimed transcripts record a persistent "unavailable" state with the reason instead of failing identically every time, batch validation reports unavailable books separately from failures, and segment-only transcripts validate with a visible note that pause evidence is unavailable.

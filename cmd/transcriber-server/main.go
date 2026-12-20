@@ -178,7 +178,7 @@ func main() {
 		})
 		go scheduler.Start(ctx)
 	}
-	api.StartRetention(cfg.Retention.InputKeepDays, cfg.Retention.ChunkKeepDays)
+	api.StartRetention(cfg.Retention.InputKeepDays, cfg.Retention.ChunkKeepDays, cfg.Retention.ChapterBackupKeep)
 
 	errCh := make(chan error, 1)
 	go func() {

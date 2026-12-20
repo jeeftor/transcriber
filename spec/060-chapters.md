@@ -129,6 +129,8 @@ The browser presents correction rows with checkboxes. Applying corrections submi
 
 Every hygiene-driven replacement writes a browser-reviewable chapter backup before mutation. Backups include creation time, reason, item ID, and the complete chapter list. Restore is explicit and itself backup-first: the list being replaced is stored as a new pre-restore safety backup before the older list is submitted. Restores validate that the backup still fits the current media duration. Empty backups are meaningful pre-enrichment state and may restore an empty chapter list.
 
+Backup retention is bounded: the hourly janitor keeps the newest `retention.chapter_backup_keep` backups per book (default 25; zero keeps everything), because restore value concentrates in recent mutations. Backups for books removed from the library are unreachable through every UI and API path, so they are dropped with the inventory row at scan time and by the janitor once a non-empty scan confirms the removal; an empty inventory never triggers orphan pruning, so a failed or never-run scan cannot masquerade as mass removal.
+
 ### CH-13: Dashboard — implemented initial version
 
 The Chapter hygiene workflow shows aggregate counts, scan state, chapter-kind distribution, lookup coverage, validation outcomes, and recent mutations. Its table supports filtering, library selection, text search, sorting, batched rendering, row multi-select, and direct Audiobookshelf item links. Items without playable audio are excluded because they are not audiobook chapter-hygiene targets. Detail inspection shows current chapters, provider lookup state, validation evidence, side-by-side current/provider comparison, backups, and conservative actions.
