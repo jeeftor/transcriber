@@ -1,0 +1,298 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jeeftor/transcriber/internal/abs"
+	"github.com/jeeftor/transcriber/internal/chapters"
+)
+
+type chapterHygieneListResponse struct {
+	Summary   ChapterHygieneSummary `json:"summary"`
+	Items     []ChapterHygieneItem  `json:"items"`
+	Scanning  bool                  `json:"scanning"`
+	LastScan  string                `json:"last_scan,omitempty"`
+	LastError string                `json:"last_error,omitempty"`
+}
+
+func (s *Server) annotateChapterHygiene(items []ChapterHygieneItem) {
+	base := ""
+	if s.config.ABSClient != nil {
+		base = strings.TrimRight(s.config.ABSClient.BaseURL(), "/")
+	}
+	for index := range items {
+		if base != "" {
+			items[index].ABSURL = base + "/item/" + items[index].ItemID
+		}
+	}
+}
+
+func (s *Server) handleChapterHygiene(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	items, summary, err := s.manager.Store().ListChapterHygiene(r.URL.Query().Get("filter"), r.URL.Query().Get("library"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.annotateChapterHygiene(items)
+	if items == nil {
+		items = []ChapterHygieneItem{}
+	}
+	scanning, lastScan, lastError := s.scannerStatus()
+	response := chapterHygieneListResponse{Summary: summary, Items: items, Scanning: scanning, LastError: lastError}
+	if !lastScan.IsZero() {
+		response.LastScan = lastScan.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) chapterHygieneDetail(w http.ResponseWriter, r *http.Request, itemID string) (*ChapterHygieneDetail, bool) {
+	detail, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil && s.scanner != nil {
+		// The dashboard action endpoints are also useful before the first full
+		// inventory scan. Refreshing inserts both coverage and chapter rows.
+		if refreshErr := s.scanner.RefreshItem(r.Context(), itemID); refreshErr == nil {
+			detail, err = s.manager.Store().GetChapterHygieneDetail(itemID)
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return nil, false
+	}
+	items := []ChapterHygieneItem{detail.Item}
+	s.annotateChapterHygiene(items)
+	detail.Item = items[0]
+	return detail, true
+}
+
+func (s *Server) handleGetChapterHygieneItem(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	detail, ok := s.chapterHygieneDetail(w, r, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) refreshAfterChapterMutation(r *http.Request, itemID string) error {
+	if s.scanner == nil {
+		return errors.New("inventory scanner is not configured")
+	}
+	return s.scanner.RefreshItem(r.Context(), itemID)
+}
+
+// handleChapterLookup performs the provider lookup through Audiobookshelf and
+// caches the complete response locally. Provider "not found" outcomes are
+// successful API responses because they are durable hygiene facts that prevent
+// pointless repeated external requests.
+func (s *Server) handleChapterLookup(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	if _, ok := s.chapterHygieneDetail(w, r, itemID); !ok {
+		return
+	}
+	var request struct {
+		Region string `json:"region"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&request)
+	}
+	item, err := s.config.ABSClient.Item(r.Context(), itemID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	if strings.TrimSpace(item.Media.Metadata.ASIN) == "" {
+		_, _ = s.manager.Store().DB().ExecContext(r.Context(), `UPDATE chapter_hygiene_items SET lookup_status='no_asin', lookup_checked_at=?, lookup_error='item has no ASIN' WHERE item_id=?`, time.Now().Unix(), itemID)
+		detail, _ := s.manager.Store().GetChapterHygieneDetail(itemID)
+		writeJSON(w, http.StatusOK, map[string]any{"status": "no_asin", "detail": detail})
+		return
+	}
+	lookup, lookupErr := s.config.ABSClient.SearchChapters(r.Context(), item.Media.Metadata.ASIN, request.Region)
+	if recordErr := recordChapterLookup(r.Context(), s.manager.Store().DB(), itemID, lookup, lookupErr); recordErr != nil {
+		writeError(w, http.StatusInternalServerError, recordErr)
+		return
+	}
+	detail, detailErr := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if detailErr != nil {
+		writeError(w, http.StatusInternalServerError, detailErr)
+		return
+	}
+	status := "found"
+	message := ""
+	if lookupErr != nil {
+		status = "not_found"
+		message = lookupErr.Error()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": status, "error": message, "detail": detail})
+}
+
+func uploadEntriesFromABS(entries []abs.Chapter) []chapterUploadEntry {
+	out := make([]chapterUploadEntry, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, chapterUploadEntry{Title: entry.Title, Start: entry.Start, End: entry.End})
+	}
+	return out
+}
+
+func absChaptersFromUpload(entries []chapterUploadEntry) []abs.Chapter {
+	out := make([]abs.Chapter, 0, len(entries))
+	for index, entry := range entries {
+		out = append(out, abs.Chapter{ID: index, Title: entry.Title, Start: entry.Start, End: entry.End})
+	}
+	return out
+}
+
+func sameNativeChapters(a, b []abs.Chapter) bool {
+	return chapters.FingerprintChapterBoundaries(absChapterBoundaries(a)) == chapters.FingerprintChapterBoundaries(absChapterBoundaries(b))
+}
+
+func validateProviderChaptersForBook(entries []abs.Chapter, bookDuration, providerRuntime float64) error {
+	if len(entries) == 0 {
+		return errors.New("provider lookup contains no chapters")
+	}
+	if err := validateUploadChapters(uploadEntriesFromABS(entries), bookDuration); err != nil {
+		return err
+	}
+	if providerRuntime > 0 && bookDuration > 0 {
+		mismatch := math.Abs(providerRuntime - bookDuration)
+		limit := math.Max(120, bookDuration*0.01)
+		if mismatch > limit {
+			return fmt.Errorf("provider runtime differs from book duration by %.0f seconds; refusing edition mismatch", mismatch)
+		}
+	}
+	return nil
+}
+
+// handleApplyChapterLookup replaces ABS chapters with the cached provider
+// lookup after validating edition plausibility. The current list is always
+// backed up in SQLite before mutation, including when ABS accepts the write
+// but the follow-up refresh fails.
+func (s *Server) handleApplyChapterLookup(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	detail, ok := s.chapterHygieneDetail(w, r, itemID)
+	if !ok {
+		return
+	}
+	if detail.Lookup == nil || len(detail.LookupChapters) == 0 {
+		writeError(w, http.StatusConflict, errors.New("no cached provider chapter lookup; run lookup first"))
+		return
+	}
+	item, err := s.config.ABSClient.Item(r.Context(), itemID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	runtime := detail.Lookup.RuntimeLengthSec
+	if runtime <= 0 {
+		runtime = detail.Lookup.RuntimeLengthMs / 1000
+	}
+	if err := validateProviderChaptersForBook(detail.LookupChapters, item.Media.Duration, runtime); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	native := absNativeChapters(detail.LookupChapters)
+	if sameNativeChapters(native, item.Media.Chapters) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "unchanged", "detail": detail})
+		return
+	}
+	backupID, err := s.manager.Store().createChapterBackup(itemID, "apply provider chapter lookup", item.Media.Chapters)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("write chapter backup: %w", err))
+		return
+	}
+	if err := s.config.ABSClient.UpdateChapters(r.Context(), itemID, native); err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	_ = s.manager.Store().recordChapterAction(itemID, "lookup_applied", backupID)
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("chapters applied, but refresh failed: %w", s.redactConfiguredError(err)))
+		return
+	}
+	updated, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "backup_id": backupID, "detail": updated})
+}
+
+// handleABSScanItem exposes Audiobookshelf's item rescan as an explicit
+// chapter-hygiene action. ABS rebuilds its internal chapter list from embedded
+// metadata or file structure during that scan.
+func (s *Server) handleABSScanItem(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	if err := s.config.ABSClient.ScanItem(r.Context(), itemID); err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("Audiobookshelf scan completed, but inventory refresh failed: %w", s.redactConfiguredError(err)))
+		return
+	}
+	_ = s.manager.Store().recordChapterAction(itemID, "rescanned", "")
+	detail, err := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "scanned", "detail": detail})
+}
+
+// handleABSMatchItem runs Audiobookshelf's quick metadata match. This is how
+// books without identifiers normally acquire an ASIN, after which provider
+// chapter lookup becomes possible.
+func (s *Server) handleABSMatchItem(w http.ResponseWriter, r *http.Request) {
+	if !s.requireABS(w) {
+		return
+	}
+	itemID := r.PathValue("id")
+	var request struct {
+		Provider        string `json:"provider"`
+		OverrideCover   bool   `json:"override_cover"`
+		OverrideDetails bool   `json:"override_details"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && err.Error() != "EOF" {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
+			return
+		}
+	}
+	result, err := s.config.ABSClient.MatchItem(r.Context(), itemID, request.Provider, request.OverrideCover, request.OverrideDetails)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, s.redactConfiguredError(err))
+		return
+	}
+	if err := s.refreshAfterChapterMutation(r, itemID); err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("metadata match completed, but inventory refresh failed: %w", s.redactConfiguredError(err)))
+		return
+	}
+	if result.Updated {
+		_ = s.manager.Store().recordChapterAction(itemID, "metadata_matched", "")
+	}
+	detail, detailErr := s.manager.Store().GetChapterHygieneDetail(itemID)
+	if detailErr != nil {
+		writeError(w, http.StatusInternalServerError, detailErr)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "matched", "updated": result.Updated, "warning": result.Warning, "detail": detail})
+}
