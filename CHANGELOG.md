@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
 
 - Surface validations whose baseline drifted: validation outcomes are keyed to the chapter list they checked, so when chapters change afterward — an edit inside Audiobookshelf, a provider apply, a restore — current-baseline validations now show a "stale — rerun" badge and the needs-validation filter surfaces the book again (the filter previously referenced a stale state nothing could ever write). Applied states are historical facts and lookup-baseline validations never claimed to describe current chapters, so neither flips back on its own.
 - Second-pass cleanup: the chapter-mutation endpoints share one reload-and-respond tail instead of four copies, and scan-time display parsing in the dashboard no longer falls back to the Unix epoch on invalid timestamps.
