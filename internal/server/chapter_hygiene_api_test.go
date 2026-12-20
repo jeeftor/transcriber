@@ -498,3 +498,65 @@ func TestChapterValidationUnavailableForUntimedTranscript(t *testing.T) {
 		t.Fatalf("detail probe = available:%v limit:%q", detail.ValidationAvailable, detail.ValidationLimit)
 	}
 }
+
+func TestChapterHygieneNeedsValidationTracksBaselineDrift(t *testing.T) {
+	fake := newChapterFakeABS(t)
+	api, store := setupChapterHygieneAPI(t, fake)
+
+	needsValidation := func() bool {
+		t.Helper()
+		response, err := http.Get(api.URL + "/api/abs/chapter-hygiene?filter=needs-validation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var list chapterHygieneListResponse
+		if err := json.NewDecoder(response.Body).Decode(&list); err != nil {
+			t.Fatal(err)
+		}
+		return len(list.Items) == 1
+	}
+
+	// No completed job: never eligible regardless of validation state.
+	if needsValidation() {
+		t.Fatal("book without a completed transcript must not need validation")
+	}
+
+	job := &Job{ID: "job-drift", Name: "Drift Book", Status: StatusComplete, CreatedAt: time.Now(), ABS: &ABSJobSource{ItemID: "item-1"}}
+	if err := store.Add(job); err != nil {
+		t.Fatal(err)
+	}
+	if !needsValidation() {
+		t.Fatal("unvalidated book with a transcript should need validation")
+	}
+
+	// A validation outcome keyed to the current baseline fingerprint clears the filter.
+	var fingerprint string
+	if err := store.DB().QueryRow(`SELECT chapter_fingerprint FROM chapter_hygiene_items WHERE item_id='item-1'`).Scan(&fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().Exec(`UPDATE chapter_hygiene_items SET validation_status='clean', validation_baseline_source='current', validation_baseline_fingerprint=? WHERE item_id='item-1'`, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if needsValidation() {
+		t.Fatal("validation keyed to the current chapter list should not need a rerun")
+	}
+
+	// Chapters drifting afterward — an edit inside Audiobookshelf, a provider
+	// apply, a restore — must surface the book again.
+	if _, err := store.DB().Exec(`UPDATE chapter_hygiene_items SET chapter_fingerprint='drifted' WHERE item_id='item-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if !needsValidation() {
+		t.Fatal("chapter drift after validation should need a rerun")
+	}
+
+	// Applied states are historical facts, not baseline claims: they never
+	// flip back to needs-validation on their own.
+	if _, err := store.DB().Exec(`UPDATE chapter_hygiene_items SET validation_status='applied' WHERE item_id='item-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if needsValidation() {
+		t.Fatal("applied validation state must not need a rerun")
+	}
+}
