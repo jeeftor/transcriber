@@ -333,7 +333,7 @@ function detailFingerprint(job) {
     job.segment_count, job.backend_name, job.chapter_count, job.correction_count,
     job.chapters_uploaded_count,
     job.event_count ?? (job.events || []).length,
-    (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.input_expired]),
+    (job.files || []).map(f => [f.status, f.completed_chunks, f.chunk_count, f.publish_status, f.published_at, f.input_expired]),
   ]);
 }
 
@@ -632,6 +632,26 @@ function pipelineRowHtml(row, index) {
     </div>`;
 }
 
+// publishStaleness compares per-file publish timestamps against the current
+// correction artifact. Publishing prefers corrected artifacts whenever a valid
+// correction exists, so a sidecar written before the artifact was last rebuilt
+// still carries pre-correction text in the library. An absent or invalid
+// artifact means publishing could only reproduce what is already there, so
+// nothing is flagged in that case.
+function publishStaleness(job) {
+  const artifact = state.pipeline.correctionsArtifact;
+  const correctedAt = artifact?.corrected_at ? Date.parse(artifact.corrected_at) : 0;
+  if (!correctedAt) return { count: 0, files: [] };
+  // Skipped files count too: a no-overwrite publish attempt rewrites their
+  // status to skipped but leaves both the older published_at and the older
+  // library sidecar in place. Files without any publish timestamp were never
+  // written by this server, so there is nothing to compare.
+  const stale = (job.files || []).filter(file =>
+    (file.publish_status === 'published' || file.publish_status === 'skipped') &&
+    file.published_at && Date.parse(file.published_at) < correctedAt);
+  return { count: stale.length, files: stale };
+}
+
 function renderPipeline(job) {
   if (!job) return;
   const rows = [];
@@ -798,11 +818,21 @@ function renderPipeline(job) {
       pill = pipelinePill('not published', 'pending');
       summary = 'sidecars not yet written beside the library audio';
     }
+    // Corrections rebuilt after a publish make the library sidecars stale:
+    // they still carry the pre-correction transcript. That state is
+    // incomplete pipeline-wise, so the row flips to out-of-date, the forward
+    // action becomes republish, and overwrite defaults on — a republish that
+    // skips every existing sidecar would be a confusing no-op.
+    const staleness = waiting ? { count: 0, files: [] } : publishStaleness(job);
+    if (staleness.count > 0) {
+      pill = pipelinePill('out of date', 'pending');
+      summary = `EPUB corrections are newer than ${staleness.count} published sidecar${staleness.count === 1 ? '' : 's'} — republish to update the library`;
+    }
     if (!waiting) {
-      const overwrite = state.pipeline.publishOverwrite ? ' checked' : '';
-      const publishDone = published.length > 0 && published.length + skipped.length >= files.length;
+      const overwrite = (state.pipeline.publishOverwrite || staleness.count > 0) ? ' checked' : '';
+      const publishDone = published.length > 0 && published.length + skipped.length >= files.length && staleness.count === 0;
       const actionable = files.length > 0 && !publishDone;
-      actions.push(pipelineButton('publish', 'publish sidecars', { primary: claimPrimary(publishDone, actionable), disabled: state.pipeline.publishing }));
+      actions.push(pipelineButton('publish', staleness.count > 0 ? 'republish sidecars' : 'publish sidecars', { primary: claimPrimary(publishDone, actionable), disabled: state.pipeline.publishing }));
       actions.push(`<label class="publish-overwrite"><input type="checkbox" data-pipeline-overwrite${overwrite}> overwrite</label>`);
     }
     rows.push({
@@ -912,7 +942,9 @@ async function publishJob(job) {
     const result = await api(`/api/jobs/${job.id}/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ formats: ['vtt', 'srt'], overwrite: state.pipeline.publishOverwrite }),
+      // The rendered checkbox is authoritative: staleness pre-checks it even
+      // when persisted state is still false, and the user can always uncheck.
+      body: JSON.stringify({ formats: ['vtt', 'srt'], overwrite: document.querySelector('[data-pipeline-overwrite]')?.checked ?? state.pipeline.publishOverwrite }),
     });
     const failed = (result.files || []).filter(file => file.status === 'failed');
     const skipped = (result.files || []).filter(file => file.status === 'skipped');
