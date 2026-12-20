@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.16.0
+## 0.16.1
+
+- Flag published library sidecars that predate rebuilt EPUB corrections: the publish pipeline row turns out-of-date with a republish action and pre-checked overwrite, and clears once the corrected sidecars are written. Fixes the detail view not refreshing after a republish because publish timestamps were missing from the refresh fingerprint.
+
 
 - Add a Chapter hygiene dashboard for Audiobookshelf: chapter-kind inventory, direct ABS links, metadata quick-match and rescan actions, ASIN-backed provider chapter lookup, batch lookup/validation, sortable/filterable rows, and persistent per-book snapshots.
 - Validate chapter timestamps against completed transcripts using spoken-heading evidence, word-level pause evidence, and consistent-offset analysis. Review conservative corrections before applying them; weak evidence stays unchanged.
