@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 - Explain when chapter validation cannot help: the hygiene detail now probes the newest transcript before you click validate — no completed transcription, missing artifact, or timing-free transcripts (backends without timestamp support) each produce a specific explanation next to a disabled validate action. Validation attempts on untimed transcripts record a persistent "unavailable" state with the reason instead of failing identically every time, batch validation reports unavailable books separately from failures, and segment-only transcripts validate with a visible note that pause evidence is unavailable.
 
