@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
 - Fix Audiobookshelf search finding nothing for author or series names: Audiobookshelf returns those matches in separate buckets, which are now merged into results (books by matched authors are looked up and included, deduplicated with title matches).
 - Rework the pipeline card's visual hierarchy: sequence markers with a connector line, state pills inline with step titles, and exactly one bright primary button — the next forward action. The chapters row gains the upload action so every step's forward action lives in the card. Fix chapter review rows rendering with stretched time inputs and squeezed titles (a CSS specificity bug), compact timestamps, thousands separators in stats, and a mobile layout that keeps step markers and titles together. Rename the "Transcript playback test" panel to Transcript playback.
