@@ -1,4 +1,4 @@
-.PHONY: help run build bench-build inventory-build test test-browser fmt clean docker-build hygiene container-smoke
+.PHONY: help run build bench-build inventory-build test test-browser fmt clean docker-build hygiene container-smoke release
 
 VERSION ?= dev
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
@@ -17,7 +17,8 @@ help:
 	  'make clean            Remove local binaries' \
 	  'make docker-build     Build the container image' \
 	  'make hygiene          Scan for private deployment details' \
-	  'make container-smoke  Test the read-only container with disposable volumes'
+	  'make container-smoke  Test the read-only container with disposable volumes' \
+	  'make release VERSION=x.y.z  Verify, changelog-rename, pin, tag, and push a release'
 
 run:
 	go run ./cmd/transcriber-server
@@ -46,6 +47,9 @@ clean:
 
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t transcriber-server:local .
+
+release:
+	@scripts/release.sh $(VERSION)
 
 hygiene:
 	python3 scripts/hygiene-scan.py
