@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `make release VERSION=x.y.z`: the release ordering (verify tree, rename changelog section, pin compose, commit, tag, push) is now mechanized in `scripts/release.sh` instead of being manual steps that are easy to get wrong — the script refuses to run on a dirty tree, a non-master branch, or an out-of-sync master.
+
 ## 0.22.0
 
 - Surface validations whose baseline drifted: validation outcomes are keyed to the chapter list they checked, so when chapters change afterward — an edit inside Audiobookshelf, a provider apply, a restore — current-baseline validations now show a "stale — rerun" badge and the needs-validation filter surfaces the book again (the filter previously referenced a stale state nothing could ever write). Applied states are historical facts and lookup-baseline validations never claimed to describe current chapters, so neither flips back on its own.
