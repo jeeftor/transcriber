@@ -74,6 +74,8 @@ A release tag shall:
 
 The tagged tree shall also pin `compose.yaml` to the release's exact image tag: the workflow greps the tagged tree for `ghcr.io/<owner>/transcriber-server:<version>` and fails before building when the pin is missing. Every release therefore needs the compose bump and the changelog section renamed from `Unreleased` to the release version on `master` before tagging — either in the release PR itself or as a small direct-to-master commit under REL-6.
 
+`make release VERSION=x.y.z` (`scripts/release.sh`) mechanizes that ordering: it refuses to run anywhere but a clean, origin-synced master, verifies formatting/vet/tests/hygiene, renames the changelog section, pins compose, commits, tags, and pushes — in that order, because the release workflow extracts notes and verifies the pin from the tagged tree. Manual release steps are still possible but the script is the supported path.
+
 No real provider or private deployment credentials shall be required. Live deployment validation is separate from public artifact publication and must be recorded privately or in release notes using sanitized language.
 
 GitHub Container Registry packages may start private. Making the package public is an explicit operator decision after the first publication. Private deployment hosts otherwise need a package-read credential.
