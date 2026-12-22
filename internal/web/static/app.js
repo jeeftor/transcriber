@@ -289,6 +289,7 @@ async function loadConfig() {
   state.config = await api('/api/config');
   el.model.value = state.config.default_model;
   el.fileInput.accept = state.config.allowed_extensions.join(',');
+  syncHygieneScanButton();
 }
 
 async function checkHealth() {
@@ -1800,6 +1801,12 @@ function renderHygieneStats(summary) {
   }
 }
 
+// Config arrives asynchronously after the first render, so the scan button
+// state is synced both here and once configuration loads.
+function syncHygieneScanButton() {
+  el.hygieneScan.disabled = Boolean(state.hygiene.scanning) || !state.config?.abs_configured;
+}
+
 function renderChapterHygiene() {
   const hyg = state.hygiene;
   const summary = hyg.summary;
@@ -1817,7 +1824,7 @@ function renderChapterHygiene() {
   } else {
     el.hygieneStatus.textContent = 'chapter inventory not scanned yet — run a scan';
   }
-  el.hygieneScan.disabled = hyg.scanning || !state.config?.abs_configured;
+  syncHygieneScanButton();
   el.hygieneScan.textContent = hyg.scanning ? 'Scanning…' : 'Scan library';
   renderHygieneStats(summary);
 
