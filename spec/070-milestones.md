@@ -162,7 +162,7 @@ Acceptance criteria:
 
 ## Milestone 6 — chapter detection, review, and Audiobookshelf upload
 
-Status: substantially implemented — cue-sheet evidence parsing (continuous-timeline timestamps), heuristic transcript candidates with corroboration confidence, automatic detection after transcription plus on-demand re-detection, chapters review panel in job detail UI, explicit Audiobookshelf chapter upload with backup of existing chapters, chapter-hygiene inventory/dashboard, ASIN-backed provider lookup/application, ABS rescan/quick-match actions, transcript-backed validation artifacts, reviewed correction application, and SQLite backup/restore. Live-validated: 42 cue-derived chapters on a 26.5-hour book. Remaining specified follow-on: editing chapter timestamps/titles in the job review UI before upload, and legacy `.chapters` file export
+Status: substantially implemented — cue-sheet evidence parsing (continuous-timeline timestamps), heuristic transcript candidates with corroboration confidence, automatic detection after transcription plus on-demand re-detection, chapters review/edit panel in job detail UI, explicit Audiobookshelf chapter upload with backup of existing chapters, chapter-hygiene inventory/dashboard, ASIN-backed provider lookup/application, ABS rescan/quick-match actions, transcript-backed validation artifacts, reviewed correction application, and SQLite backup/restore. Live-validated: 42 cue-derived chapters on a 26.5-hour book. Remaining specified follow-on: legacy `.chapters` file export
 
 Scope:
 
