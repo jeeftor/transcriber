@@ -1,6 +1,6 @@
 # Backend Servers Specification
 
-Status: partially implemented; capability/capacity-aware scheduling remains specified  
+Status: capacity- and health-aware scheduling implemented (least-loaded slots, per-backend concurrency caps, health probing); capability-aware routing by model/timestamp support remains specified  
 Parent: [000-master.md](000-master.md)
 
 ## Purpose

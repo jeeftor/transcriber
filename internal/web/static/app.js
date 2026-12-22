@@ -1817,7 +1817,7 @@ function renderChapterHygiene() {
   } else {
     el.hygieneStatus.textContent = 'chapter inventory not scanned yet — run a scan';
   }
-  el.hygieneScan.disabled = hyg.scanning;
+  el.hygieneScan.disabled = hyg.scanning || !state.config?.abs_configured;
   el.hygieneScan.textContent = hyg.scanning ? 'Scanning…' : 'Scan library';
   renderHygieneStats(summary);
 

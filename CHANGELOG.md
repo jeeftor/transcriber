@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Correct stale specification status lines: backend-pool capacity/health scheduling is implemented (not planned), chapter timestamp/title editing in the review UI is implemented (not remaining), and the release script is the documented release path.
+- Disable the chapter-hygiene scan button when Audiobookshelf is not configured instead of offering an action that can only fail.
+
 ## 0.22.1
 
 - Add `make release VERSION=x.y.z`: the release ordering (verify tree, rename changelog section, pin compose, commit, tag, push) is now mechanized in `scripts/release.sh` instead of being manual steps that are easy to get wrong — the script refuses to run on a dirty tree, a non-master branch, or an out-of-sync master.
