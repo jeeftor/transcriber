@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.2
 
 - Correct stale specification status lines: backend-pool capacity/health scheduling is implemented (not planned), chapter timestamp/title editing in the review UI is implemented (not remaining), and the release script is the documented release path.
 - Disable the chapter-hygiene scan button when Audiobookshelf is not configured instead of offering an action that can only fail.
